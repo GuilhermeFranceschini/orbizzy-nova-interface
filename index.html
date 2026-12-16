@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Orbizzy — compre por departamento</title>
+<meta name="description" content="Orbizzy: celulares, áudio, casa, beleza, moda e mais. Busque, compare e compre.">
+<meta name="theme-color" content="#fec639">
+<link rel="icon" type="image/svg+xml" href="img/simbolo.svg?v=2">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/app.css?v=7">
+</head>
+<body>
+<a class="skip" href="#conteudo">Pular para o conteúdo</a>
+
+<div class="strip">
+  <div class="strip__in">
+    <p><span class="dot" aria-hidden="true"></span> Estamos em construção. Pagamento e frete nesta versão são demonstrativos.</p>
+    <nav aria-label="Links institucionais" class="strip__links">
+      <a href="#/vender">Venda na Orbizzy</a>
+      <a href="#/afiliados">Programa de afiliados</a>
+      <a href="#/ajuda">Ajuda</a>
+      <label class="sr" for="lang">Idioma</label>
+      <select id="lang" class="strip__lang">
+        <option value="pt">PT</option><option value="en">EN</option><option value="fr">FR</option><option value="ar">AR</option>
+      </select>
+    </nav>
+  </div>
+</div>
+
+<header class="hd">
+  <div class="hd__in">
+    <button class="hd__menu" id="openRail" aria-label="Abrir departamentos" aria-controls="rail" aria-expanded="false">
+      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg>
+    </button>
+    <a href="#/" class="hd__logo" aria-label="Orbizzy, página inicial"><img src="img/logo-amarelo.svg?v=2" alt="Orbizzy" width="150" height="54"></a>
+
+    <form class="cmd" id="cmd" role="search" autocomplete="off">
+      <label for="q" class="sr">Buscar produtos, marcas e muito mais</label>
+      <select id="qScope" class="cmd__scope" aria-label="Buscar em">
+        <option value="">Tudo</option>
+      </select>
+      <div class="cmd__field">
+        <input id="q" type="search" placeholder="Buscar produtos, marcas e muito mais" role="combobox" aria-expanded="false" aria-controls="sugg" aria-autocomplete="list">
+        <kbd class="cmd__kbd" aria-hidden="true">/</kbd>
+        <ul id="sugg" class="sugg" role="listbox" hidden></ul>
+      </div>
+      <button class="cmd__go" type="submit" aria-label="Buscar">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+      </button>
+    </form>
+
+    <div class="hd__acts">
+      <button class="hd__cep" id="cepBtn" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.1-7-11.5a7 7 0 0 1 14 0C19 14.9 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></svg>
+        <span><small>Enviar para</small><b id="cepLabel">Informe seu CEP</b></span>
+      </button>
+      <a href="#/conta" class="hd__icon" aria-label="Minha conta">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+        <span class="hd__lbl" id="accLabel">Entrar</span>
+      </a>
+      <a href="#/conta/favoritos" class="hd__icon" aria-label="Favoritos">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M12 20s-7.5-4.4-7.5-10A4.3 4.3 0 0 1 12 7.5 4.3 4.3 0 0 1 19.5 10c0 5.6-7.5 10-7.5 10z"/></svg>
+      </a>
+      <a href="#/carrinho" class="hd__cart" aria-label="Carrinho">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4h2l2.2 11.2a1.5 1.5 0 0 0 1.5 1.3h8.6a1.5 1.5 0 0 0 1.5-1.2L20.5 8H6"/><circle cx="9.5" cy="20" r="1.2"/><circle cx="17" cy="20" r="1.2"/></svg>
+        <span class="bubble" id="cartCount" aria-live="polite">0</span>
+      </a>
+    </div>
+  </div>
+</header>
+
+<div class="shell">
+  <aside class="rail" id="rail" aria-label="Departamentos">
+    <div class="rail__head">
+      <p class="rail__title">Departamentos</p>
+      <button class="rail__close" id="closeRail" aria-label="Fechar departamentos">×</button>
+    </div>
+    <nav><ul class="rail__list" id="railList"></ul></nav>
+    <p class="rail__title rail__title--sub">Atalhos</p>
+    <ul class="rail__list rail__list--plain">
+      <li><a href="#/ofertas">Ofertas</a></li>
+      <li><a href="#/loja/nix-gold">Loja oficial Nix Gold</a></li>
+      <li><a href="#/supermercado">Supermercado <em class="tag">em breve</em></a></li>
+      <li><a href="#/orbiplay">OrbiPlay</a></li>
+      <li><a href="#/contato">Contato</a></li>
+    </ul>
+  </aside>
+  <div class="scrim" id="scrim" hidden></div>
+
+  <main id="conteudo" class="main" tabindex="-1"></main>
+</div>
+
+<footer class="ft">
+  <div class="ft__in">
+    <div class="ft__brand">
+      <img src="img/simbolo.svg?v=2" alt="" width="48" height="48">
+      <p>Orbizzy reúne lojas e produtos em um só lugar. Site em construção — alguns recursos desta versão são simulados.</p>
+      <ul class="ft__social">
+        <li><a href="https://www.instagram.com/orbizzy.br" rel="noopener" target="_blank">Instagram</a></li>
+        <li><a href="https://wa.me/5562996051649" rel="noopener" target="_blank">WhatsApp</a></li>
+        <li><a href="https://www.tiktok.com/@orbizzybr" rel="noopener" target="_blank">TikTok</a></li>
+      </ul>
+    </div>
+    <nav class="ft__col" aria-label="Comprar"><p>Comprar</p><a href="#/ofertas">Ofertas</a><a href="#/c/celulares">Celulares</a><a href="#/c/casa">Casa e móveis</a><a href="#/c/beleza">Beleza</a></nav>
+    <nav class="ft__col" aria-label="Sua conta"><p>Sua conta</p><a href="#/conta">Minha conta</a><a href="#/conta/pedidos">Compras</a><a href="#/conta/favoritos">Favoritos</a><a href="#/conta/historico">Histórico</a></nav>
+    <nav class="ft__col" aria-label="Orbizzy"><p>Orbizzy</p><a href="#/vender">Vender</a><a href="#/afiliados">Afiliados</a><a href="#/ajuda">Ajuda</a><a href="#/contato">Contato</a></nav>
+  </div>
+  <p class="ft__legal">© <span id="year"></span> Orbizzy</p>
+</footer>
+
+<nav class="tabbar" aria-label="Navegação principal">
+  <a href="#/" data-tab="home"><svg viewBox="0 0 24 24"><path d="M3.5 11 12 4l8.5 7M5.5 9.5v10h13v-10"/></svg>Início</a>
+  <button type="button" id="tabDeps"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10"/></svg>Departamentos</button>
+  <button type="button" id="tabSearch"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>Buscar</button>
+  <a href="#/carrinho" data-tab="carrinho"><svg viewBox="0 0 24 24"><path d="M3 4h2l2.2 11.2a1.5 1.5 0 0 0 1.5 1.3h8.6a1.5 1.5 0 0 0 1.5-1.2L20.5 8H6"/></svg>Carrinho<span class="bubble bubble--tab" id="cartCount2">0</span></a>
+  <a href="#/conta" data-tab="conta"><svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>Conta</a>
+</nav>
+
+<dialog class="dlg" id="cepDlg" aria-labelledby="cepTitle">
+  <form method="dialog" class="dlg__box" id="cepForm" novalidate>
+    <h2 id="cepTitle">Para onde vamos enviar?</h2>
+    <p class="muted">Com o CEP mostramos o prazo estimado em cada produto.</p>
+    <label for="cepInput" class="fld__lbl">CEP</label>
+    <input id="cepInput" class="fld" inputmode="numeric" maxlength="9" placeholder="00000-000" aria-describedby="cepMsg">
+    <p class="fld__msg" id="cepMsg" role="status"></p>
+    <div class="dlg__acts">
+      <button type="button" class="btn btn--ghost" value="cancel" id="cepCancel">Cancelar</button>
+      <button type="submit" class="btn btn--ink" id="cepSave">Usar este CEP</button>
+    </div>
+  </form>
+</dialog>
+
+<div class="cookie" id="cookie" role="region" aria-label="Aviso de cookies" hidden>
+  <p>Usamos cookies essenciais para o carrinho funcionar. Cookies de medição só com sua permissão.</p>
+  <div><button class="btn btn--ghost btn--sm" id="ckNo">Recusar</button><button class="btn btn--ink btn--sm" id="ckYes">Aceitar cookies</button></div>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script src="data/produtos.js"></script>
+<script src="js/app.js?v=6"></script>
+</body>
+</html>

@@ -1,0 +1,28 @@
+<svg width="400" height="300" viewBox="0 0 400 300" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="vazio-busca">
+<g id="box-back-flaps">
+<path id="Vector" d="M95 151L69 125L147 96L173 122L95 151Z" fill="#FEC639" stroke-width="5" stroke-linejoin="round" stroke="#202124"/>
+<path id="Vector_2" d="M173 122L203 96L284 125L257 151L173 122Z" fill="#FEC639" stroke-width="5" stroke-linejoin="round" stroke="#202124"/>
+</g>
+<g id="empty-box-interior">
+<path id="Vector_3" d="M95 151L173 122L257 151L179 185L95 151Z" fill="white" stroke-width="5" stroke-linejoin="round" stroke="#202124"/>
+<path id="Vector_4" d="M173 123V158L147 171" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke="#202124"/>
+<path id="Vector_5" d="M173 158L210 171" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" stroke="#202124"/>
+</g>
+<g id="box-body">
+<path id="Vector_6" d="M95 151L179 185V255L95 221V151Z" fill="white" stroke-width="5" stroke-linejoin="round" stroke="#202124"/>
+<path id="Vector_7" d="M179 185L257 151V221L179 255V185Z" fill="#FEC639" stroke-width="5" stroke-linejoin="round" stroke="#202124"/>
+</g>
+<g id="box-front-flaps">
+<path id="Vector_8" d="M95 151L179 185L155 211L71 177L95 151Z" fill="#FEC639" stroke-width="5" stroke-linejoin="round" stroke="#202124"/>
+<path id="Vector_9" d="M179 185L257 151L281 177L203 211L179 185Z" fill="#FEC639" stroke-width="5" stroke-linejoin="round" stroke="#202124"/>
+</g>
+<g id="magnifying-glass">
+<path id="Vector_10" d="M277 136L291 150" stroke-width="12" stroke-linecap="round" stroke="#202124"/>
+<path id="Vector_11" d="M291 144L328 181C332 185 332 189 328 193L323 198C319 202 315 202 311 198L274 161C272 159 272 157 274 155L285 144C287 142 289 142 291 144Z" fill="#FEC639" stroke-width="5" stroke-linejoin="round" stroke="#202124"/>
+<path id="Vector_12" d="M244 151C271.062 151 293 129.062 293 102C293 74.938 271.062 53 244 53C216.938 53 195 74.938 195 102C195 129.062 216.938 151 244 151Z" fill="#FEC639" stroke-width="5" stroke="#202124"/>
+<path id="Vector_13" d="M244 139C264.435 139 281 122.435 281 102C281 81.5655 264.435 65 244 65C223.565 65 207 81.5655 207 102C207 122.435 223.565 139 244 139Z" fill="white" stroke-width="5" stroke="#202124"/>
+<path id="Vector_14" d="M220 99C221.333 88.3333 227 81.6667 237 79" stroke-width="5" stroke-linecap="round" stroke="#202124"/>
+</g>
+</g>
+</svg>
