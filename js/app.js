@@ -114,6 +114,139 @@ function toggleFav(id, btn) {
   $$(`[data-fav="${CSS.escape(id)}"]`).forEach(b => { b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", on ? "Remover dos favoritos" : "Salvar nos favoritos"); });
   toast(on ? "Salvo nos favoritos" : "Removido dos favoritos");
 }
+
+/* ——— social: lojas, vídeos demonstrativos, pessoas ——— */
+function hsh(s) { let h = 2166136261; for (const ch of String(s)) { h ^= ch.charCodeAt(0); h = Math.imul(h, 16777619); } return h >>> 0; }
+const isNix = p => /nix/i.test(p.sl);
+const storeOf = p => isNix(p) ? "nix-gold" : "orbizzy";
+const STORES = {
+  orbizzy: { id: "orbizzy", nome: "Orbizzy", sub: "Loja oficial do marketplace", desc: "Produtos vendidos e entregues pela própria Orbizzy, em todos os departamentos." },
+  "nix-gold": { id: "nix-gold", nome: "Nix Gold", sub: "Loja oficial parceira", desc: "Acessórios, áudio e utilidades da Nix Gold, vendidos dentro da Orbizzy." }
+};
+const storeLogo = (sid, size = 44) => sid === "nix-gold"
+  ? `<img class="slogo" src="assets/nixgold-logo.jpg" alt="" width="${size}" height="${size}">`
+  : `<span class="sym slogo" style="width:${size}px;height:${size}px"><img src="img/simbolo.svg?v=2" alt="" width="${size}" height="${size}"></span>`;
+const VIDEOS = (() => {
+  const out = [], seen = new Set();
+  const add = p => { if (seen.has(p.id)) return; seen.add(p.id); out.push({ id: "v-" + p.id, pid: p.id, store: storeOf(p), title: p.n, img: p.i, dep: p.d, dur: 12 + hsh(p.id) % 40 }); };
+  const top = arr => arr.filter(p => p.i).sort((a, b) => (b.s || 0) - (a.s || 0));
+  for (const d of DEPS) top(ALL.filter(p => p.d === d.id)).slice(0, 2).forEach(add);
+  top(ALL.filter(isNix)).slice(0, 6).forEach(add);
+  return out;
+})();
+const VID = new Map(VIDEOS.map(v => [v.id, v]));
+const PEOPLE = [
+  ["p1", "Marina Alves", "marina.alves", "Montando a casa nova um cômodo por vez.", "#2f5d8a", ["casa", "eletro"]],
+  ["p2", "Rafael Costa", "rafa.costa", "Fone bom e playlist longa.", "#2f7a55", ["audio", "informatica"]],
+  ["p3", "Juliana Prado", "juprado", "Skincare, cabelo e tudo que cabe na nécessaire.", "#b8466b", ["beleza", "saude"]],
+  ["p4", "Thiago Nunes", "thiago.n", "Troco de celular mais do que deveria.", "#202124", ["celulares", "informatica"]],
+  ["p5", "Camila Rocha", "camilarocha", "Tênis confortável para o dia inteiro.", "#c0841a", ["calcados", "moda"]],
+  ["p6", "Bruno Teixeira", "brunotx", "Garagem organizada, ferramenta no lugar.", "#5b6b2f", ["ferramentas", "veiculos"]],
+  ["p7", "Larissa Melo", "lari.melo", "Relógios, pulseiras e presentes.", "#7a4fa0", ["relogios", "moda"]],
+  ["p8", "Diego Ramos", "diegoramos", "Sala de cinema em casa, com pouco espaço.", "#8a3b2f", ["tv", "pet"]]
+].map(([id, nome, handle, bio, cor, deps]) => ({
+  id, nome, handle, bio, cor, deps, demo: true, avatar: "",
+  curtidos: VIDEOS.filter(v => deps.includes(v.dep)).map(v => v.id),
+  segue: Object.keys(STORES).filter(s => hsh(id + s) % 3 !== 0),
+  seguindo: [], priv: { publico: true, curtidas: true, lojas: true }
+}));
+const PEOPLE_BY = new Map(PEOPLE.map(p => [p.id, p]));
+PEOPLE.forEach(p => { if (!p.segue.length) p.segue.push("orbizzy"); p.seguindo = PEOPLE.filter(q => q !== p && hsh(p.id + q.id) % 3 === 0).map(q => q.id); });
+const CAPAS = { y: ["Amarelo", "#fec639"], ink: ["Grafite", "#202124"], azul: ["Azul", "#2f5d8a"], verde: ["Verde", "#2f7a55"], rosa: ["Rosa", "#b8466b"], areia: ["Areia", "#d9c7a3"] };
+const RE_HANDLE = /^[a-z0-9._]{3,20}$/;
+function handleTaken(h, selfId) { return PEOPLE.some(p => p.handle === h) || accounts.some(a => a.id !== selfId && a.handle === h); }
+function makeHandle(nome, id) {
+  let base = norm(nome).replace(/[^a-z0-9]+/g, ".").replace(/^\.+|\.+$/g, "").slice(0, 16);
+  if (base.length < 3) base = (base + ".oz").replace(/^\./, "");
+  let h = base, i = 1; while (handleTaken(h, id)) h = base + (++i);
+  return h;
+}
+function normAcc(a) {
+  a.handle ||= makeHandle(a.nome, a.id); a.bio ??= ""; a.capa ||= "y";
+  a.segue ||= []; a.curtidos ||= []; a.seguindo ||= [];
+  a.priv ||= { publico: true, curtidas: true, lojas: true };
+  return a;
+}
+accounts.forEach(normAcc); store.set("accounts", accounts);
+const allPeople = () => [...PEOPLE, ...accounts];
+const findPerson = k => allPeople().find(p => p.id === k || p.handle === k) || null;
+/* perfis de exemplo seguem algumas contas locais, de forma fixa por par */
+const follows = (p, id) => p.id !== id && (p.seguindo.includes(id) || (p.demo && !PEOPLE_BY.has(id) && hsh(p.id + id) % 8 < 3));
+const followersOf = id => allPeople().filter(p => follows(p, id));
+const followingOf = p => allPeople().filter(q => follows(p, q.id));
+const storeFollowers = sid => allPeople().filter(p => p.segue.includes(sid)).length;
+const likesOf = vid => allPeople().filter(p => p.curtidos.includes(vid)).length;
+const plural = (n, s, pl) => `${n} ${n === 1 ? s : pl}`;
+const capaColor = p => p.demo ? p.cor : (CAPAS[p.capa] || CAPAS.y)[1];
+function pAv(p, cls = "") {
+  const ini = (p.nome || "?").trim().split(/\s+/).map(w => w[0]).slice(0, 2).join("").toUpperCase();
+  const c = capaColor(p);
+  const fg = ["#fec639", "#d9c7a3"].includes(c) ? "#202124" : "#fff";
+  return `<span class="pav ${cls}" style="--c:${c};--f:${fg}" aria-hidden="true">${p.avatar ? `<img src="${esc(p.avatar)}" alt="">` : esc(ini)}</span>`;
+}
+function needLogin(msg) { toast(`${msg} <a href="#/conta/entrar">Entrar</a>`); }
+function paintFollow(b, on, name) {
+  b.setAttribute("aria-pressed", on);
+  b.setAttribute("aria-label", `${on ? "Deixar de seguir" : "Seguir"} ${name}`);
+  const t = b.querySelector("span"); if (t) t.textContent = on ? "Seguindo" : "Seguir";
+}
+function toggleFollowStore(sid) {
+  const s = STORES[sid]; if (!s) return;
+  if (!user) return needLogin(`Entre para seguir ${s.nome}.`);
+  const on = !user.segue.includes(sid);
+  user.segue = on ? [...user.segue, sid] : user.segue.filter(x => x !== sid); saveAcc();
+  $$(`[data-follow-store="${sid}"]`).forEach(b => paintFollow(b, on, s.nome));
+  $$(`[data-store-count="${sid}"]`).forEach(e => e.textContent = storeFollowers(sid));
+  $$("[data-my-stores]").forEach(e => e.textContent = user.segue.length);
+  toast(on ? `Você agora segue ${s.nome}` : `Você deixou de seguir ${s.nome}`);
+}
+function toggleLike(vid) {
+  if (!VID.has(vid)) return;
+  if (!user) return needLogin("Entre para curtir vídeos.");
+  const on = !user.curtidos.includes(vid);
+  user.curtidos = on ? [vid, ...user.curtidos] : user.curtidos.filter(x => x !== vid); saveAcc();
+  $$(`[data-like="${CSS.escape(vid)}"]`).forEach(b => { b.setAttribute("aria-pressed", on); b.setAttribute("aria-label", on ? "Descurtir vídeo" : "Curtir vídeo"); const n = b.querySelector(".like__n"); if (n) n.textContent = likesOf(vid); });
+  $$("[data-my-likes]").forEach(e => e.textContent = user.curtidos.length);
+  toast(on ? `Vídeo curtido <a href="#/conta/curtidos">Ver curtidos</a>` : "Curtida removida");
+}
+function toggleFollowPerson(id) {
+  const p = findPerson(id); if (!p) return;
+  if (!user) return needLogin(`Entre para seguir ${firstName(p.nome)}.`);
+  if (p.id === user.id) return;
+  const on = !user.seguindo.includes(id);
+  user.seguindo = on ? [...user.seguindo, id] : user.seguindo.filter(x => x !== id); saveAcc();
+  $$(`[data-follow-user="${CSS.escape(id)}"]`).forEach(b => paintFollow(b, on, p.nome));
+  $$(`[data-fol-count="${CSS.escape(id)}"]`).forEach(e => e.textContent = followersOf(id).length);
+  $$(`[data-ing-count="${CSS.escape(user.id)}"]`).forEach(e => e.textContent = followingOf(user).length);
+  toast(on ? `Você agora segue ${esc(p.nome)}` : `Você deixou de seguir ${esc(p.nome)}`);
+}
+function followBtn(sid, cls = "") {
+  const on = !!user?.segue.includes(sid), n = STORES[sid].nome;
+  return `<button type="button" class="follow ${cls}" data-follow-store="${sid}" aria-pressed="${on}" aria-label="${on ? "Deixar de seguir" : "Seguir"} ${n}"><span>${on ? "Seguindo" : "Seguir"}</span></button>`;
+}
+function personFollowBtn(p, cls = "") {
+  if (user?.id === p.id) return "";
+  const on = !!user?.seguindo.includes(p.id);
+  return `<button type="button" class="follow ${cls}" data-follow-user="${esc(p.id)}" aria-pressed="${on}" aria-label="${on ? "Deixar de seguir" : "Seguir"} ${esc(p.nome)}"><span>${on ? "Seguindo" : "Seguir"}</span></button>`;
+}
+const HEART = `<svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 20.3l-1.3-1.2C5.6 14.5 2.5 11.7 2.5 8.2 2.5 5.4 4.7 3.3 7.4 3.3c1.8 0 3.5.9 4.6 2.2 1.1-1.3 2.8-2.2 4.6-2.2 2.7 0 4.9 2.1 4.9 4.9 0 3.5-3.1 6.3-8.2 10.9z"/></svg>`;
+function likeBtn(v, cls = "") {
+  const on = !!user?.curtidos.includes(v.id);
+  return `<button type="button" class="like ${cls}" data-like="${esc(v.id)}" aria-pressed="${on}" aria-label="${on ? "Descurtir vídeo" : "Curtir vídeo"}">${HEART}<span class="like__n">${likesOf(v.id)}</span></button>`;
+}
+const vdur = s => `0:${String(s).padStart(2, "0")}`;
+function vidTile(v) {
+  return `<article class="vid"><a class="vid__media" href="#/video/${esc(v.id)}" aria-label="Assistir prévia: ${esc(v.title)}"><img src="${esc(v.img)}" alt="" loading="lazy"><span class="vid__tag">Demonstrativo</span><span class="vid__dur">${vdur(v.dur)}</span><span class="vid__play" aria-hidden="true"></span></a>
+  <div class="vid__ft"><a class="vid__store" href="#/loja/${v.store}">${STORES[v.store].nome}</a><p class="vid__t">${esc(v.title)}</p>${likeBtn(v)}</div></article>`;
+}
+function personRow(p) {
+  return `<li class="person"><a href="#/u/${esc(p.handle)}">${pAv(p)}<span><b>${esc(p.nome)}</b><small>@${esc(p.handle)}${p.demo ? " · perfil de exemplo" : ""}</small></span></a>${personFollowBtn(p, "follow--sm")}</li>`;
+}
+function storeRow(sid) {
+  const s = STORES[sid];
+  return `<li class="srow">${storeLogo(sid, 48)}<div><a href="#/loja/${sid}"><b>${s.nome}</b></a><small>${s.sub} · <span data-store-count="${sid}">${storeFollowers(sid)}</span> seguidores</small></div>${followBtn(sid, "follow--sm")}</li>`;
+}
+const emptyBox = (t, s, act = "") => `<div class="empty empty--sm"><img src="img/vazio-busca.svg" alt=""><h2>${t}</h2><p>${s}</p>${act}</div>`;
 function cartTotals() {
   const sub = cart.reduce((a, l) => a + BY_ID.get(l.id).p * l.qty, 0);
   const ship = !cart.length ? 0 : sub >= 99 ? 0 : 19.9;   // regra de demonstração
@@ -237,6 +370,9 @@ $("#ckNo").onclick = () => { store.set("cookie", "essential"); $("#cookie").hidd
 
 /* ——— cliques delegados ——— */
 document.addEventListener("click", e => {
+  const fs_ = e.target.closest("[data-follow-store]"); if (fs_) { e.preventDefault(); toggleFollowStore(fs_.dataset.followStore); return; }
+  const fu = e.target.closest("[data-follow-user]"); if (fu) { e.preventDefault(); toggleFollowPerson(fu.dataset.followUser); return; }
+  const lk = e.target.closest("[data-like]"); if (lk) { e.preventDefault(); toggleLike(lk.dataset.like); return; }
   const f = e.target.closest("[data-fav]"); if (f) { e.preventDefault(); toggleFav(f.dataset.fav, f); return; }
   const a = e.target.closest("[data-add]"); if (a) { e.preventDefault(); addToCart(a.dataset.add); return; }
   const c = e.target.closest("[data-cep]"); if (c) { e.preventDefault(); openCep(); }
@@ -288,9 +424,14 @@ function home() {
   <section class="sec" aria-labelledby="h-lojas">
     <div class="sec__hd"><div><h2 id="h-lojas">Lojas na Orbizzy</h2></div></div>
     <div class="stores">
-      <a class="store" href="#/loja/orbizzy"><span class="sym"><img src="img/simbolo.svg?v=2" alt=""></span><div><h3>Orbizzy</h3><p>${ALL.length - nix} produtos · loja da casa</p></div></a>
-      <a class="store" href="#/loja/nix-gold"><img src="assets/nixgold-logo.jpg" alt=""><div><h3>Nix Gold</h3><p>${nix} produtos · loja oficial</p></div></a>
+      <div class="store"><a class="store__lnk" href="#/loja/orbizzy"><span class="sym"><img src="img/simbolo.svg?v=2" alt=""></span><div><h3>Orbizzy</h3><p>${ALL.length - nix} produtos · <span data-store-count="orbizzy">${storeFollowers("orbizzy")}</span> seguidores</p></div></a>${followBtn("orbizzy")}</div>
+      <div class="store"><a class="store__lnk" href="#/loja/nix-gold"><img src="assets/nixgold-logo.jpg" alt=""><div><h3>Nix Gold</h3><p>${nix} produtos · <span data-store-count="nix-gold">${storeFollowers("nix-gold")}</span> seguidores</p></div></a>${followBtn("nix-gold")}</div>
     </div>
+  </section>
+
+  <section class="sec" aria-labelledby="h-vids">
+    <div class="sec__hd"><div><h2 id="h-vids">Vídeos dos produtos</h2><p>Prévias demonstrativas montadas com as fotos de cada anúncio. Curta para guardar no seu perfil.</p></div><a class="more" href="#/videos">Ver todos</a></div>
+    <div class="vgrid vgrid--row">${VIDEOS.slice(0, 6).map(vidTile).join("")}</div>
   </section>
 
   ${shelf("Para ouvir", "Fones, caixas de som e acessórios.", audio, "#/c/audio")}
@@ -308,7 +449,7 @@ function home() {
 
 /* listagem: departamento, busca, ofertas, loja */
 let shown = 24;
-function listing({ title, crumbs, base, q, scopeDep }) {
+function listing({ title, crumbs, base, q, scopeDep, head = "" }) {
   const P = parseHash().q;
   const sort = P.get("ordem") || (q ? "relevancia" : "vendidos");
   const brands = P.getAll("marca");
@@ -347,6 +488,7 @@ function listing({ title, crumbs, base, q, scopeDep }) {
 
   main.innerHTML = `
   <nav class="crumbs" aria-label="Você está em"><a href="#/">Início</a>${crumbs.map(c => `<span aria-hidden="true">/</span>${c}`).join("")}</nav>
+  ${head}
   <div class="lst__hd">
     <div><h1>${title}</h1><p class="count" role="status">${list.length} ${list.length === 1 ? "produto" : "produtos"}</p></div>
     <div class="tools">
@@ -387,7 +529,7 @@ function listing({ title, crumbs, base, q, scopeDep }) {
   $("#ordem").value = sort;
   const go = mut => { const p = parseHash(); const n = new URLSearchParams(p.q); mut(n); shown = 24; location.hash = "#/" + p.parts.map(encodeURIComponent).join("/") + (n.toString() ? "?" + n : ""); };
   $("#ordem").onchange = e => go(n => n.set("ordem", e.target.value));
-  $("#more") && ($("#more").onclick = () => { shown += 24; const y = scrollY; listing({ title, crumbs, base, q, scopeDep }); scrollTo(0, y); $("#grid .card:nth-child(" + (shown - 23) + ") a")?.focus({ preventScroll: true }); });
+  $("#more") && ($("#more").onclick = () => { shown += 24; const y = scrollY; listing({ title, crumbs, base, q, scopeDep, head }); scrollTo(0, y); $("#grid .card:nth-child(" + (shown - 23) + ") a")?.focus({ preventScroll: true }); });
   $$("[data-rm]").forEach(b => b.onclick = () => go(n => {
     if (b.dataset.rm === "all") { ["marca", "min", "max", "desc", "dep"].forEach(k => n.delete(k)); return; }
     if (b.dataset.rm === "marca") { const rest = n.getAll("marca").filter(x => x !== b.dataset.v); n.delete("marca"); rest.forEach(x => n.append("marca", x)); }
@@ -457,7 +599,7 @@ function product(id) {
         <div class="ship">
           <div class="ship__line">${icon("veiculos", 20)}<div>${cep ? `<b>Chega em ${eta()}</b> no CEP ${cep.slice(0, 5)}-${cep.slice(5)}. <button class="link" data-cep>Alterar</button><br><span class="muted">Prazo estimado. Frete grátis acima de R$ 99 nesta versão de demonstração.</span>` : `<button class="link" data-cep>Informe seu CEP</button> para ver o prazo de entrega.`}</div></div>
         </div>
-        <div class="seller">${nix ? `<img src="assets/nixgold-logo.jpg" alt="">` : `<span class="sym"><img src="img/simbolo.svg?v=2" alt="" width="44" height="44"></span>`}<p>Vendido por <b>${nix ? "Nix Gold · loja oficial" : "Orbizzy"}</b><a href="#/loja/${nix ? "nix-gold" : "orbizzy"}">Ver outros produtos</a></p></div>
+        <div class="seller">${nix ? `<img src="assets/nixgold-logo.jpg" alt="">` : `<span class="sym"><img src="img/simbolo.svg?v=2" alt="" width="44" height="44"></span>`}<p>Vendido por <b>${nix ? "Nix Gold · loja oficial" : "Orbizzy"}</b><a href="#/loja/${nix ? "nix-gold" : "orbizzy"}">Ver outros produtos</a></p>${followBtn(nix ? "nix-gold" : "orbizzy", "follow--sm")}</div>
       </section>
       ${specs.length ? `<section class="specs" aria-labelledby="h-specs"><h2 id="h-specs">Ficha técnica</h2><table><tbody>${specs.map(([k, v]) => `<tr><th scope="row">${esc(k.replace(/_/g, " "))}</th><td>${esc(v)}</td></tr>`).join("")}</tbody></table></section>` : ""}
     </div>
@@ -667,11 +809,11 @@ async function hashPw(pw, salt) {
   return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
 }
 function newAcc({ nome, email }) {
-  return { id: uid(), nome, email: email.toLowerCase(), cel: "", nasc: "", cpf: "", avatar: "", interesses: [], notif: { ofertas: true, pedidos: true, whatsapp: false }, enderecos: [], salt: "", hash: "", criado: Date.now() };
+  return normAcc({ id: uid(), nome, email: email.toLowerCase(), cel: "", nasc: "", cpf: "", avatar: "", interesses: [], notif: { ofertas: true, pedidos: true, whatsapp: false }, enderecos: [], salt: "", hash: "", criado: Date.now() });
 }
 function saveAcc() { store.set("accounts", accounts); }
 function setSess(acc) { user = acc; store.set("sess", acc ? acc.id : null); paintUser(); }
-const firstName = () => user ? user.nome.trim().split(/\s+/)[0] : "";
+const firstName = (n = user?.nome) => n ? n.trim().split(/\s+/)[0] : "";
 const defAddr = () => user?.enderecos?.find(e => e.padrao) || user?.enderecos?.[0] || null;
 const myOrders = () => user ? orders.filter(o => !o.uid || o.uid === user.id) : [];
 function forYou(n = 12) {
@@ -901,7 +1043,7 @@ function profileCheck(f) {
 
 /* área logada */
 let addrEdit = null;
-function account(sub) {
+function account(sub, sub2) {
   if (!user) {
     if (sub === "criar") return signupPage();
     return loginPage();
@@ -909,16 +1051,18 @@ function account(sub) {
   if (sub === "criar" && signup.step > 1) return signupPage();
   if (sub === "entrar" || sub === "criar") { location.replace("#/conta"); return; }
   setTitle("Minha conta");
-  const sec = ["pedidos", "favoritos", "historico", "dados", "enderecos", "preferencias", "seguranca"].includes(sub) ? sub : "resumo";
+  const sec = ["perfil", "curtidos", "lojas", "rede", "pedidos", "favoritos", "historico", "dados", "enderecos", "preferencias", "seguranca"].includes(sub) ? sub : "resumo";
   if (sec !== "enderecos") addrEdit = null;
   const favList = [...favs].map(id => BY_ID.get(id)).filter(Boolean);
   const histList = hist.map(id => BY_ID.get(id)).filter(Boolean);
   const mine = myOrders();
-  const nav = [["resumo", "Resumo", ""], ["pedidos", "Compras", mine.length], ["favoritos", "Favoritos", favList.length], ["historico", "Histórico", histList.length], ["dados", "Meus dados", ""], ["enderecos", "Endereços", user.enderecos.length], ["preferencias", "Preferências", ""], ["seguranca", "Segurança", ""]];
+  const fols = followersOf(user.id), ings = followingOf(user);
+  const nav = [["resumo", "Resumo", ""], ["perfil", "Perfil público", ""], ["curtidos", "Vídeos curtidos", user.curtidos.length], ["lojas", "Lojas que sigo", user.segue.length], ["rede", "Seguidores", fols.length], ["pedidos", "Compras", mine.length], ["favoritos", "Favoritos", favList.length], ["historico", "Histórico", histList.length], ["dados", "Meus dados", ""], ["enderecos", "Endereços", user.enderecos.length], ["preferencias", "Preferências", ""], ["seguranca", "Segurança", ""]];
   const orderList = list => list.length ? list.map(o => `<div class="order"><div><h3>Pedido ${esc(o.id)}</h3><p>${new Date(o.at).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })} · ${money(o.total)}</p></div><span class="badge">Simulado</span><div class="thumbs">${o.items.map(l => { const p = BY_ID.get(l.id); return p ? `<a href="#/p/${encodeURIComponent(p.id)}" aria-label="${esc(p.n)}"><img src="${esc(p.i)}" alt=""></a>` : ""; }).join("")}</div></div>`).join("") : `<p class="muted">Você ainda não fez nenhuma compra. <a href="#/">Explorar produtos</a></p>`;
 
   const checks = [
     ["Nome e e-mail", true, "dados"],
+    ["Bio do perfil", !!user.bio, "perfil"],
     ["Senha de acesso", !!user.hash, "seguranca"],
     ["Celular", !!user.cel, "dados"],
     ["Data de nascimento", !!user.nasc, "dados"],
@@ -936,10 +1080,41 @@ function account(sub) {
       <div class="prog__bar" role="progressbar" aria-valuenow="${pctDone}" aria-valuemin="0" aria-valuemax="100" aria-label="Perfil completo"><i style="width:${pctDone}%"></i></div>
       <ul class="prog__list">${checks.map(([l, ok, k]) => `<li class="${ok ? "ok" : ""}">${ok ? `<span>${l}</span>` : `<a href="#/conta/${k}">${l}</a>`}</li>`).join("")}</ul>
     </section>` : ""}
-    <div class="stats"><a class="stat" href="#/conta/pedidos"><b>${mine.length}</b><span>compras</span></a><a class="stat" href="#/conta/favoritos"><b>${favList.length}</b><span>favoritos</span></a><a class="stat" href="#/carrinho"><b>${cart.reduce((a, l) => a + l.qty, 0)}</b><span>no carrinho</span></a></div>
+    <div class="stats"><a class="stat" href="#/conta/pedidos"><b>${mine.length}</b><span>compras</span></a><a class="stat" href="#/conta/favoritos"><b>${favList.length}</b><span>favoritos</span></a><a class="stat" href="#/carrinho"><b>${cart.reduce((a, l) => a + l.qty, 0)}</b><span>no carrinho</span></a><a class="stat" href="#/conta/curtidos"><b data-my-likes>${user.curtidos.length}</b><span>vídeos curtidos</span></a><a class="stat" href="#/conta/lojas"><b data-my-stores>${user.segue.length}</b><span>lojas seguidas</span></a><a class="stat" href="#/conta/rede"><b data-fol-count="${esc(user.id)}">${fols.length}</b><span>seguidores</span></a></div>
+    <section class="panel me-card" style="--capa:${capaColor(user)}"><div class="me-card__row">${pAv(user, "pav--lg")}<div><h2>${esc(user.nome)}</h2><p class="muted">@${esc(user.handle)}</p>${user.bio ? `<p>${esc(user.bio)}</p>` : ""}</div></div><div class="me-card__acts"><a class="btn btn--ink btn--sm" href="#/u/${esc(user.handle)}">Ver meu perfil público</a><a class="btn btn--ghost btn--sm" href="#/conta/perfil">Editar perfil</a></div></section>
     <section class="panel"><h2>Últimas compras</h2>${orderList(mine.slice(0, 3))}</section>
     ${fy.length ? `<section class="sec"><div class="sec__hd"><div><h2>Para você</h2><p>Dos departamentos que você escolheu.</p></div><a class="more" href="#/conta/preferencias">Ajustar</a></div><div class="shelf">${fy.map(card).join("")}</div></section>` : ""}
     ${histList.length ? `<section class="sec"><div class="sec__hd"><h2>Vistos recentemente</h2><a class="more" href="#/conta/historico">Ver tudo</a></div><div class="shelf">${histList.slice(0, 8).map(card).join("")}</div></section>` : ""}`;
+  }
+  else if (sec === "perfil") {
+    const pv = user.priv;
+    body = `<form class="panel" id="fPerfil" novalidate><h2>Perfil público</h2>
+      <p class="muted small">É o que outras pessoas veem em <a href="#/u/${esc(user.handle)}">orbizzy/u/${esc(user.handle)}</a>. Seus dados pessoais (e-mail, celular, CPF, endereços) nunca aparecem lá.</p>
+      <div class="prof-prev" style="--capa:${capaColor(user)}" id="pPrev"><div class="prof-prev__capa"></div>${pAv(user, "pav--lg")}<div><b>${esc(user.nome)}</b><span>@<i id="pPrevH">${esc(user.handle)}</i></span></div></div>
+      <label class="fld__lbl" for="pHandle">Nome de usuário</label>
+      <div class="fld-at"><span aria-hidden="true">@</span><input class="fld" id="pHandle" name="handle" value="${esc(user.handle)}" maxlength="20" autocomplete="username" spellcheck="false" aria-describedby="pHandleH"></div>
+      <p class="fld__hint" id="pHandleH">3 a 20 caracteres: letras minúsculas, números, ponto ou sublinhado.</p>
+      <label class="fld__lbl" for="pBio">Bio <span class="opt" id="pBioN">${(user.bio || "").length}/160</span></label>
+      <textarea class="fld" id="pBio" name="bio" rows="3" maxlength="160" placeholder="Conte o que você gosta de comprar, por exemplo.">${esc(user.bio || "")}</textarea>
+      <fieldset class="capas"><legend class="fld__lbl">Cor da capa</legend>${Object.entries(CAPAS).map(([k, [l, c]]) => `<label class="capa"><input type="radio" name="capa" value="${k}" ${user.capa === k ? "checked" : ""}><span style="--c:${c}"></span><em>${l}</em></label>`).join("")}</fieldset>
+      <h3 class="auth__sub">Privacidade</h3>
+      <div class="sw-list">
+        <label class="sw"><input type="checkbox" name="publico" ${pv.publico !== false ? "checked" : ""}><span class="sw__ui"></span><span><b>Perfil visível</b><small>Desligado, outras pessoas só veem seu nome e @.</small></span></label>
+        <label class="sw"><input type="checkbox" name="curtidas" ${pv.curtidas !== false ? "checked" : ""}><span class="sw__ui"></span><span><b>Mostrar vídeos curtidos</b><small>Aparecem na aba “Curtidos” do seu perfil.</small></span></label>
+        <label class="sw"><input type="checkbox" name="lojas" ${pv.lojas !== false ? "checked" : ""}><span class="sw__ui"></span><span><b>Mostrar lojas que sigo</b><small>Aparecem na aba “Lojas” do seu perfil.</small></span></label>
+      </div>
+      <p class="fld__msg" id="pfMsg" role="status"></p>
+      <div class="auth__acts"><a class="btn btn--ghost" href="#/u/${esc(user.handle)}">Ver perfil</a><button class="btn btn--ink" type="submit">Salvar perfil</button></div></form>`;
+  }
+  else if (sec === "curtidos") { const l = user.curtidos.map(i => VID.get(i)).filter(Boolean); body = `<div class="sec__hd"><div><h2>Vídeos curtidos</h2><p>${plural(l.length, "vídeo", "vídeos")}${user.priv.curtidas === false ? " · ocultos no seu perfil público" : ""}</p></div><a class="more" href="#/videos">Ver vídeos</a></div>${l.length ? `<div class="vgrid">${l.map(vidTile).join("")}</div>` : emptyBox("Nenhum vídeo curtido ainda", "Toque no coração de um vídeo para guardá-lo aqui.", `<a class="btn btn--ink" href="#/videos">Ver vídeos</a>`)}`; }
+  else if (sec === "lojas") body = `<div class="sec__hd"><div><h2>Lojas que sigo</h2><p>Você vê os produtos e vídeos delas primeiro.</p></div></div>${user.segue.length ? `<ul class="slist">${user.segue.filter(s => STORES[s]).map(storeRow).join("")}</ul>` : ""}
+    ${Object.keys(STORES).some(s => !user.segue.includes(s)) ? `<h3 class="auth__sub">${user.segue.length ? "Outras lojas" : "Lojas na Orbizzy"}</h3><ul class="slist">${Object.keys(STORES).filter(s => !user.segue.includes(s)).map(storeRow).join("")}</ul>` : ""}`;
+  else if (sec === "rede") {
+    const t = sub2 === "seguindo" ? "seguindo" : "seguidores", l = t === "seguindo" ? ings : fols;
+    const sug = allPeople().filter(p => p.id !== user.id && !user.seguindo.includes(p.id)).slice(0, 4);
+    body = `<nav class="tabs" aria-label="Rede"><a href="#/conta/rede"${t === "seguidores" ? ' aria-current="page"' : ""}>Seguidores <span data-fol-count="${esc(user.id)}">${fols.length}</span></a><a href="#/conta/rede/seguindo"${t === "seguindo" ? ' aria-current="page"' : ""}>Seguindo <span data-ing-count="${esc(user.id)}">${ings.length}</span></a></nav>
+    ${l.length ? `<ul class="people">${l.map(personRow).join("")}</ul>` : emptyBox(t === "seguidores" ? "Ninguém segue você ainda" : "Você ainda não segue ninguém", "Siga pessoas para ver o que elas curtem.")}
+    ${sug.length ? `<h3 class="auth__sub">Sugestões para seguir</h3><ul class="people">${sug.map(personRow).join("")}</ul><p class="muted small">Perfis marcados como “perfil de exemplo” são demonstrativos.</p>` : ""}`;
   }
   else if (sec === "pedidos") body = `<section class="panel"><h2>Compras</h2>${orderList(mine)}</section>`;
   else if (sec === "favoritos") body = favList.length ? `<h2 style="margin-bottom:12px">Favoritos</h2><div class="grid">${favList.map(card).join("")}</div>` : `<div class="empty"><h2>Nenhum favorito ainda</h2><p>Toque no coração de um produto para guardá-lo aqui.</p><a class="btn btn--ink" href="#/">Explorar produtos</a></div>`;
@@ -948,7 +1123,7 @@ function account(sub) {
       <div class="avup">${avatarHtml("avup__img")}<div><label class="btn btn--ghost btn--sm avup__btn">Trocar foto<input type="file" accept="image/*" id="dAv" class="sr"></label>${user.avatar ? `<button class="linkbtn" type="button" id="dAvRm">Remover foto</button>` : ""}<p class="fld__msg" id="avMsg"></p></div></div>
       <div class="row2">
         <div><label class="fld__lbl" for="dNome">Nome completo</label><input class="fld" id="dNome" name="nome" autocomplete="name" value="${esc(user.nome)}" required></div>
-        <div><label class="fld__lbl" for="dMail">E-mail</label><input class="fld" id="dMail" name="email" type="email" autocomplete="email" value="${esc(user.email)}" required></div>
+        <div><label class="fld__lbl" for="dMail">E-mail</label><input class="fld" id="dMail" type="email" value="${esc(user.email)}" readonly aria-describedby="dMailH"><p class="fld__hint" id="dMailH">Para trocar, <a href="#/conta/seguranca">confirme sua senha em Segurança</a>.</p></div>
       </div>
       <div class="row2">
         <div><label class="fld__lbl" for="dCel">Celular</label><input class="fld" id="dCel" name="cel" inputmode="tel" autocomplete="tel-national" placeholder="(62) 99999-9999" value="${esc(fmtCel(user.cel))}"></div>
@@ -997,7 +1172,13 @@ function account(sub) {
       ${notifSwitches(user.notif)}
       <p class="fld__msg" id="pMsg" role="status"></p>
       <button class="btn btn--ink" type="submit">Salvar preferências</button></form>`;
-  else body = `<form class="panel" id="fSenha" novalidate><h2>${user.hash ? "Alterar senha" : "Criar senha"}</h2>
+  else body = `<form class="panel" id="fMail" novalidate><h2>Alterar e-mail</h2>
+      <p class="muted small">E-mail atual: <b>${esc(user.email)}</b>. Você passa a entrar com o novo endereço.</p>
+      <label class="fld__lbl" for="mNovo">Novo e-mail</label><input class="fld" id="mNovo" name="novo" type="email" autocomplete="email" required>
+      ${user.hash ? pwField("mPw", "senha", "Senha atual", "current-password") : `<p class="muted small">Crie uma senha abaixo para proteger a troca de e-mail.</p>`}
+      <p class="fld__msg" id="mMsg" role="alert"></p>
+      <button class="btn btn--ink" type="submit">Salvar e-mail</button></form>
+    <form class="panel" id="fSenha" novalidate><h2>${user.hash ? "Alterar senha" : "Criar senha"}</h2>
       ${user.hash ? "" : `<p class="muted small">Sua conta foi criada antes do cadastro com senha. Defina uma para proteger o acesso.</p>`}
       ${user.hash ? pwField("gAtual", "atual", "Senha atual", "current-password") : ""}
       ${pwField("gNova", "nova", "Nova senha", "new-password", true)}
@@ -1005,8 +1186,8 @@ function account(sub) {
       <p class="fld__msg" id="gMsg" role="alert"></p>
       <button class="btn btn--ink" type="submit">Salvar senha</button></form>
     <section class="panel"><h2>Sessão</h2><p class="muted small">Sair não apaga sua conta: você pode entrar de novo com e-mail e senha.</p><button class="btn btn--ghost" id="logout">Sair desta conta</button></section>
-    <section class="panel panel--danger"><h2>Excluir conta</h2><p class="muted small">Remove seu perfil, endereços e compras desta conta deste navegador. Não dá para desfazer.</p><button class="btn btn--danger" id="delAcc">Excluir minha conta</button></section>
-    <dialog class="dlg" id="delDlg" aria-labelledby="delT"><form method="dialog" class="dlg__box"><h2 id="delT">Excluir a conta de ${esc(firstName())}?</h2><p class="muted">Perfil, ${user.enderecos.length} ${user.enderecos.length === 1 ? "endereço" : "endereços"} e ${mine.length} ${mine.length === 1 ? "compra" : "compras"} serão apagados deste navegador. Essa ação não pode ser desfeita.</p><div class="dlg__acts"><button class="btn btn--ghost" value="no">Cancelar</button><button class="btn btn--danger" value="yes">Excluir conta</button></div></form></dialog>`;
+    <section class="panel panel--danger"><h2>Excluir conta</h2><p class="muted small">Remove seu perfil público, curtidas, lojas seguidas, conexões, endereços e compras desta conta deste navegador. Não dá para desfazer.</p><button class="btn btn--danger" id="delAcc">Excluir minha conta</button></section>
+    <dialog class="dlg" id="delDlg" aria-labelledby="delT"><form method="dialog" class="dlg__box"><h2 id="delT">Excluir a conta de ${esc(firstName())}?</h2><p class="muted">Perfil público, ${plural(user.curtidos.length, "curtida", "curtidas")}, ${plural(user.seguindo.length, "conexão", "conexões")}, ${user.enderecos.length} ${user.enderecos.length === 1 ? "endereço" : "endereços"} e ${mine.length} ${mine.length === 1 ? "compra" : "compras"} serão apagados deste navegador. Essa ação não pode ser desfeita.</p><div class="dlg__acts"><button class="btn btn--ghost" value="no">Cancelar</button><button class="btn btn--danger" value="yes">Excluir conta</button></div></form></dialog>`;
 
   main.innerHTML = `<div class="acc">
     <aside>
@@ -1030,12 +1211,10 @@ function account(sub) {
     $("#dAvRm") && ($("#dAvRm").onclick = () => { user.avatar = ""; saveAcc(); account("dados"); });
     fd.addEventListener("submit", e => {
       e.preventDefault();
-      const msg = $("#dMsg"), nome = fd.nome.value.trim().replace(/\s+/g, " "), email = fd.email.value.trim().toLowerCase();
+      const msg = $("#dMsg"), nome = fd.nome.value.trim().replace(/\s+/g, " ");
       if (nome.length < 2) return setErr(fd, msg, ["nome"], "Digite seu nome.");
-      if (!RE_MAIL.test(email)) return setErr(fd, msg, ["email"], "Digite um e-mail válido.");
-      if (accounts.some(a => a.email === email && a.id !== user.id)) return setErr(fd, msg, ["email"], "Esse e-mail já está em outra conta deste navegador.");
       const r = profileCheck(fd); if (r.bad.length) return setErr(fd, msg, r.bad, r.text);
-      Object.assign(user, { nome, email }, r.vals); saveAcc(); paintUser();
+      Object.assign(user, { nome }, r.vals); saveAcc(); paintUser();
       $$(".fld", fd).forEach(i => i.removeAttribute("aria-invalid"));
       msg.className = "fld__msg ok"; msg.textContent = "Dados salvos.";
       $(".acc__me h2").textContent = "Olá, " + firstName(); $(".acc__me p").textContent = user.email;
@@ -1088,6 +1267,41 @@ function account(sub) {
     }
   }
 
+  const fpf = $("#fPerfil");
+  if (fpf) {
+    const h = fpf.handle, bio = fpf.bio;
+    h.addEventListener("input", () => { h.value = h.value.toLowerCase().replace(/[^a-z0-9._]/g, ""); $("#pPrevH").textContent = h.value || "…"; });
+    bio.addEventListener("input", () => { $("#pBioN").textContent = bio.value.length + "/160"; });
+    $$("[name=capa]", fpf).forEach(r => r.onchange = () => $("#pPrev").style.setProperty("--capa", CAPAS[r.value][1]));
+    fpf.addEventListener("submit", e => {
+      e.preventDefault();
+      const msg = $("#pfMsg"), hv = h.value.trim();
+      if (!RE_HANDLE.test(hv)) return setErr(fpf, msg, ["handle"], "O nome de usuário precisa ter de 3 a 20 caracteres: letras minúsculas, números, ponto ou sublinhado.");
+      if (handleTaken(hv, user.id)) return setErr(fpf, msg, ["handle"], "Esse nome de usuário já está em uso. Tente outro.");
+      user.handle = hv; user.bio = bio.value.trim().slice(0, 160);
+      user.capa = fpf.capa.value || user.capa;
+      user.priv = { publico: fpf.publico.checked, curtidas: fpf.curtidas.checked, lojas: fpf.lojas.checked };
+      saveAcc(); $$(".fld", fpf).forEach(i => i.removeAttribute("aria-invalid"));
+      msg.className = "fld__msg ok"; msg.innerHTML = `Perfil salvo. <a href="#/u/${esc(user.handle)}">Ver como fica</a>`;
+    });
+  }
+
+  const fm = $("#fMail");
+  if (fm) {
+    bindReveal(fm);
+    fm.addEventListener("submit", async e => {
+      e.preventDefault();
+      const msg = $("#mMsg"), novo = fm.novo.value.trim().toLowerCase();
+      if (!RE_MAIL.test(novo)) return setErr(fm, msg, ["novo"], "Digite um e-mail válido.");
+      if (novo === user.email) return setErr(fm, msg, ["novo"], "Esse já é o seu e-mail atual.");
+      if (accounts.some(a => a.email === novo && a.id !== user.id)) return setErr(fm, msg, ["novo"], "Esse e-mail já está em outra conta deste navegador.");
+      if (!user.hash) return setErr(fm, msg, [], "Crie uma senha abaixo antes de trocar o e-mail.");
+      try { if (await hashPw(fm.senha.value, user.salt) !== user.hash) return setErr(fm, msg, ["senha"], "A senha atual está incorreta."); }
+      catch { return setErr(fm, msg, [], "Seu navegador não permite verificar a senha aqui."); }
+      user.email = novo; saveAcc(); paintUser(); toast("E-mail alterado"); account("seguranca");
+    });
+  }
+
   const fp = $("#fPref");
   if (fp) {
     bindPick(fp);
@@ -1120,7 +1334,7 @@ function account(sub) {
     dlg.addEventListener("close", () => {
       if (dlg.returnValue !== "yes") return;
       const id = user.id;
-      accounts = accounts.filter(a => a.id !== id); saveAcc();
+      accounts = accounts.filter(a => a.id !== id); accounts.forEach(a => { a.seguindo = (a.seguindo || []).filter(x => x !== id); }); saveAcc();
       orders = orders.filter(o => o.uid !== id); store.set("orders", orders);
       setSess(null); location.hash = "#/"; toast("Conta excluída deste navegador");
     });
@@ -1152,6 +1366,105 @@ function notFound(t = "Página não encontrada", s = "O endereço pode estar err
   main.innerHTML = `<div class="empty"><img src="img/vazio-busca.svg" alt=""><h1 style="font-size:24px">${esc(t)}</h1><p>${esc(s)}</p><a class="btn btn--ink" href="#/">Ir para o início</a></div>`;
 }
 
+/* ——— lojas, vídeos e perfis públicos ——— */
+function storeHead(sid) {
+  const s = STORES[sid], vids = VIDEOS.filter(v => v.store === sid);
+  return `<section class="shd" aria-label="Sobre a loja">
+    ${storeLogo(sid, 72)}
+    <div class="shd__txt"><p class="shd__sub">${s.sub}</p><p class="shd__desc">${s.desc}</p>
+      <p class="shd__n"><b data-store-count="${sid}">${storeFollowers(sid)}</b> seguidores · <b>${vids.length}</b> vídeos</p></div>
+    ${followBtn(sid)}
+  </section>
+  ${vids.length ? `<section class="sec" aria-labelledby="h-svid"><div class="sec__hd"><div><h2 id="h-svid">Vídeos da loja</h2></div><a class="more" href="#/videos?f=${sid}">Ver todos</a></div><div class="vgrid vgrid--row">${vids.slice(0, 6).map(vidTile).join("")}</div></section>` : ""}`;
+}
+
+function videosPage(q) {
+  const f = ["orbizzy", "nix-gold", "curtidos"].includes(q.get("f")) ? q.get("f") : "todos";
+  let list = VIDEOS;
+  if (f === "orbizzy" || f === "nix-gold") list = VIDEOS.filter(v => v.store === f);
+  if (f === "curtidos") list = user ? user.curtidos.map(id => VID.get(id)).filter(Boolean) : [];
+  setTitle("Vídeos");
+  const chips = [["todos", "Todos"], ["orbizzy", "Orbizzy"], ["nix-gold", "Nix Gold"], ["curtidos", "Curtidos por você"]]
+    .map(([k, l]) => `<a class="chip" href="#/videos${k === "todos" ? "" : "?f=" + k}" aria-pressed="${f === k}"${f === k ? ' aria-current="page"' : ""}>${l}</a>`).join("");
+  const empty = f === "curtidos" && !user
+    ? emptyBox("Entre para ver o que você curtiu", "Os vídeos curtidos ficam guardados no seu perfil.", `<a class="btn btn--ink" href="#/conta/entrar">Entrar</a>`)
+    : emptyBox("Nenhum vídeo curtido ainda", "Toque no coração de um vídeo para guardá-lo aqui.", `<a class="btn btn--ghost" href="#/videos">Ver todos os vídeos</a>`);
+  main.innerHTML = `
+  <nav class="crumbs" aria-label="Você está em"><a href="#/">Início</a><span aria-hidden="true">/</span><span>Vídeos</span></nav>
+  <div class="lst__hd"><div><h1>Vídeos</h1><p class="count">${plural(list.length, "vídeo", "vídeos")} · prévias demonstrativas feitas com as fotos dos anúncios</p></div></div>
+  <nav class="chips chips--flat" aria-label="Filtrar vídeos">${chips}</nav>
+  ${list.length ? `<div class="vgrid">${list.map(vidTile).join("")}</div>` : empty}`;
+}
+
+function videoPage(id) {
+  const v = VID.get(id); if (!v) return notFound("Vídeo não encontrado", "Ele pode ter sido removido.");
+  const p = BY_ID.get(v.pid), s = STORES[v.store];
+  const i = VIDEOS.indexOf(v), prev = VIDEOS[(i - 1 + VIDEOS.length) % VIDEOS.length], next = VIDEOS[(i + 1) % VIDEOS.length];
+  const fans = allPeople().filter(x => x.curtidos.includes(v.id) && x.id !== user?.id).slice(0, 4);
+  setTitle(v.title);
+  main.innerHTML = `
+  <nav class="crumbs" aria-label="Você está em"><a href="#/">Início</a><span aria-hidden="true">/</span><a href="#/videos">Vídeos</a><span aria-hidden="true">/</span><span>${esc(DEP[v.dep]?.label || "")}</span></nav>
+  <div class="player">
+    <div class="player__stage" style="--d:${v.dur}s" id="stage">
+      <img src="${esc(v.img)}" alt="${esc(v.title)}">
+      <span class="vid__tag">Vídeo demonstrativo</span>
+      <div class="player__bar"><i></i></div>
+      <button type="button" class="player__pp" id="pp" aria-label="Pausar">
+        <svg class="i-pause" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M7 5h3v14H7zM14 5h3v14h-3z"/></svg>
+        <svg class="i-play" viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
+      </button>
+      <span class="player__t">${vdur(v.dur)}</span>
+    </div>
+    <div class="player__side">
+      <div class="player__store">${storeLogo(v.store, 44)}<div><a href="#/loja/${v.store}"><b>${s.nome}</b></a><small><span data-store-count="${v.store}">${storeFollowers(v.store)}</span> seguidores</small></div>${followBtn(v.store, "follow--sm")}</div>
+      <h1 class="player__h">${esc(v.title)}</h1>
+      <div class="player__acts">${likeBtn(v, "like--lg")}<span class="muted small">${fans.length ? `Curtido por ${fans.map(x => `<a href="#/u/${esc(x.handle)}">${esc(firstName(x.nome))}</a>`).join(", ")}` : "Seja a primeira pessoa a curtir"}</span></div>
+      ${p ? `<div class="player__prod"><a href="#/p/${esc(p.id)}"><img src="${esc(p.i)}" alt="" loading="lazy"></a><div><a href="#/p/${esc(p.id)}" class="player__pn">${esc(p.n)}</a>${priceHTML(p)}<div class="player__btns"><button class="btn btn--y btn--sm" data-add="${esc(p.id)}">Adicionar ao carrinho</button><a class="btn btn--ghost btn--sm" href="#/p/${esc(p.id)}">Ver produto</a></div></div></div>` : ""}
+      <p class="muted small">Prévia montada a partir da foto do anúncio. O vídeo do vendedor aparece aqui quando for publicado.</p>
+      <nav class="player__nav" aria-label="Outros vídeos"><a class="btn btn--ghost btn--sm" href="#/video/${esc(prev.id)}">← Anterior</a><a class="btn btn--ghost btn--sm" href="#/video/${esc(next.id)}">Próximo →</a></nav>
+    </div>
+  </div>
+  <section class="sec" aria-labelledby="h-mais"><div class="sec__hd"><div><h2 id="h-mais">Mais de ${s.nome}</h2></div><a class="more" href="#/videos?f=${v.store}">Ver todos</a></div>
+    <div class="vgrid vgrid--row">${VIDEOS.filter(x => x.store === v.store && x !== v).slice(0, 6).map(vidTile).join("")}</div></section>`;
+  const stage = $("#stage"), pp = $("#pp");
+  pp.onclick = () => { const paused = stage.classList.toggle("is-paused"); pp.setAttribute("aria-label", paused ? "Reproduzir" : "Pausar"); };
+}
+
+function profilePage(handle, tab) {
+  const p = findPerson(handle); if (!p) return notFound("Perfil não encontrado", "Confira o @ digitado.");
+  const me = user?.id === p.id;
+  setTitle(`${p.nome} (@${p.handle})`);
+  const priv = p.priv || {};
+  const locked = !me && priv.publico === false;
+  const canLikes = me || priv.curtidas !== false, canStores = me || priv.lojas !== false;
+  const tabs = [["curtidos", "Curtidos", p.curtidos.length, canLikes], ["lojas", "Lojas", p.segue.length, canStores], ["seguidores", "Seguidores", followersOf(p.id).length, true], ["seguindo", "Seguindo", followingOf(p).length, true]].filter(t => t[3]);
+  const cur = tabs.find(t => t[0] === tab)?.[0] || tabs[0][0];
+  const base = `#/u/${esc(p.handle)}`;
+  let body = "";
+  if (locked) body = emptyBox("Este perfil é privado", `${esc(firstName(p.nome))} escolheu não mostrar a atividade.`);
+  else if (cur === "curtidos") { const l = p.curtidos.map(i => VID.get(i)).filter(Boolean); body = l.length ? `<div class="vgrid">${l.map(vidTile).join("")}</div>` : emptyBox("Nenhum vídeo curtido", me ? "Os vídeos que você curtir aparecem aqui." : "Ainda não há curtidas por aqui.", me ? `<a class="btn btn--ink" href="#/videos">Ver vídeos</a>` : ""); }
+  else if (cur === "lojas") body = p.segue.length ? `<ul class="slist">${p.segue.filter(s => STORES[s]).map(storeRow).join("")}</ul>` : emptyBox("Nenhuma loja seguida", "As lojas seguidas aparecem aqui.");
+  else { const l = cur === "seguidores" ? followersOf(p.id) : followingOf(p); body = l.length ? `<ul class="people">${l.map(personRow).join("")}</ul>` : emptyBox(cur === "seguidores" ? "Nenhum seguidor ainda" : "Ainda não segue ninguém", "Perfis aparecem aqui quando houver conexões."); }
+  const c = capaColor(p);
+  main.innerHTML = `
+  <section class="prof" style="--capa:${c}">
+    <div class="prof__capa" aria-hidden="true"></div>
+    <div class="prof__hd">
+      ${pAv(p, "pav--xl")}
+      <div class="prof__id"><h1>${esc(p.nome)}</h1><p class="prof__h">@${esc(p.handle)}${p.demo ? ` <span class="badge">Perfil de exemplo</span>` : ""}</p>${p.bio ? `<p class="prof__bio">${esc(p.bio)}</p>` : me ? `<p class="prof__bio muted">Você ainda não escreveu uma bio.</p>` : ""}</div>
+      <div class="prof__act">${me ? `<a class="btn btn--ghost btn--sm" href="#/conta/perfil">Editar perfil</a>` : personFollowBtn(p)}</div>
+    </div>
+    <dl class="prof__nums">
+      <div><dt>Seguidores</dt><dd data-fol-count="${esc(p.id)}">${followersOf(p.id).length}</dd></div>
+      <div><dt>Seguindo</dt><dd data-ing-count="${esc(p.id)}">${followingOf(p).length}</dd></div>
+      <div><dt>Curtidos</dt><dd${me ? " data-my-likes" : ""}>${canLikes && !locked ? p.curtidos.length : "—"}</dd></div>
+      <div><dt>Lojas</dt><dd${me ? " data-my-stores" : ""}>${canStores && !locked ? p.segue.length : "—"}</dd></div>
+    </dl>
+  </section>
+  ${locked ? "" : `<nav class="tabs" aria-label="Seções do perfil">${tabs.map(([k, l, n]) => `<a href="${base}/${k}"${k === cur ? ' aria-current="page"' : ""}>${l} <span>${n}</span></a>`).join("")}</nav>`}
+  <div class="prof__body">${body}</div>`;
+}
+
 /* ——— roteador ——— */
 let lastPath = "";
 function route() {
@@ -1173,13 +1486,16 @@ function route() {
   else if (a === "ofertas") { setTitle("Ofertas"); listing({ title: "Ofertas", crumbs: ["<span>Ofertas</span>"], base: ALL.filter(p => pct(p) >= 5), scopeDep: true }); }
   else if (a === "loja" && (b === "nix-gold" || b === "orbizzy")) {
     const nix = b === "nix-gold"; const t = nix ? "Nix Gold · loja oficial" : "Loja Orbizzy"; setTitle(t);
-    listing({ title: t, crumbs: ["<span>Lojas</span>"], base: ALL.filter(p => /nix/i.test(p.sl) === nix), scopeDep: true });
+    listing({ title: t, crumbs: ["<span>Lojas</span>"], base: ALL.filter(p => /nix/i.test(p.sl) === nix), scopeDep: true, head: storeHead(b) });
   }
   else if (a === "p" && b) product(b);
   else if (a === "carrinho") cartPage();
   else if (a === "checkout") checkout();
   else if (a === "pedido" && b) orderDone(b);
-  else if (a === "conta") account(b);
+  else if (a === "conta") account(b, parts[2]);
+  else if (a === "videos") videosPage(q);
+  else if (a === "video" && b) videoPage(b);
+  else if (a === "u" && b) profilePage(b, parts[2]);
   else if (PAGES[a]) page(a);
   else notFound();
 
