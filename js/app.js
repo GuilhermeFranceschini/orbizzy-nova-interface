@@ -78,7 +78,17 @@ function setTitle(t) { document.title = t ? `${t} · Orbizzy` : "Orbizzy — com
 let cart = store.get("cart", []);            // [{id, qty, color}]
 let favs = new Set(store.get("favs", []));
 let hist = store.get("hist", []);
-let user = store.get("user", null);
+let accounts = store.get("accounts", []);
+let user = accounts.find(a => a.id === store.get("sess", null)) || null;
+{ /* conta antiga (só nome e e-mail) vira conta nova, sem senha */
+  const legacy = store.get("user", null);
+  if (legacy?.email) {
+    let acc = accounts.find(a => a.email === legacy.email.toLowerCase());
+    if (!acc) { acc = { id: Date.now().toString(36), nome: legacy.nome || "Cliente", email: legacy.email.toLowerCase(), cel: "", nasc: "", cpf: "", avatar: "", interesses: [], notif: { ofertas: true, pedidos: true, whatsapp: false }, enderecos: [], salt: "", hash: "", criado: Date.now() }; accounts.push(acc); store.set("accounts", accounts); }
+    user = acc; store.set("sess", acc.id);
+  }
+  if (legacy !== null) localStorage.removeItem("oz:user");
+}
 let orders = store.get("orders", []);
 let cep = store.get("cep", "");
 cart = cart.filter(l => BY_ID.has(l.id));
@@ -270,6 +280,7 @@ function home() {
     ${DEPS.map(d => `<a class="chip" href="#/c/${d.id}"><span class="ic">${icon(d.ic)}</span>${esc(d.label)}</a>`).join("")}
   </nav>
 
+  ${user && forYou().length ? shelf(`Para você, ${esc(firstName())}`, "Dos departamentos que você escolheu no seu perfil.", forYou(), "#/conta/preferencias") : ""}
   ${seen.length ? shelf("Vistos por você", "Continue de onde parou.", seen, "#/conta/historico") : ""}
   ${shelf("Preço abaixo do anterior", "Produtos com o preço atual menor que o preço de referência do vendedor.", deals, "#/ofertas")}
   ${shelf("Mais vendidos", "", best, "#/c/celulares?ordem=vendidos")}
@@ -518,7 +529,9 @@ function checkout() {
   if (!cart.length) { location.hash = "#/carrinho"; return; }
   const t = cartTotals();
   const steps = ["Entrega", "Pagamento", "Revisão"];
-  const a = ck.addr;
+  const da = defAddr();
+  const a = Object.keys(ck.addr || {}).length ? ck.addr : da ? { nome: da.nome, cep: fmtCep(da.cep), rua: da.rua, num: da.num + (da.comp ? " " + da.comp : ""), cidade: da.cidade, uf: da.uf } : {};
+  const known = user && user.enderecos.some(x => x.cep === onlyDig(a.cep) && x.num === String(a.num || "").trim());
   main.innerHTML = `
   <div class="lst__hd"><h1>Finalizar compra</h1></div>
   <ol class="steps">${steps.map((s, i) => `<li ${i + 1 === ck.step ? 'aria-current="step"' : ""} class="${i + 1 < ck.step ? "done" : ""}">${s}</li>`).join("")}</ol>
@@ -539,6 +552,7 @@ function checkout() {
           <div><label class="fld__lbl" for="aCid">Cidade</label><input class="fld" id="aCid" name="cidade" autocomplete="address-level2" value="${esc(a.cidade || "")}" required></div>
           <div><label class="fld__lbl" for="aUf">Estado (UF)</label><input class="fld" id="aUf" name="uf" maxlength="2" autocomplete="address-level1" value="${esc(a.uf || "")}" required></div>
         </div>
+        ${user ? `<label class="check"><input type="checkbox" name="salvar" ${known ? "" : "checked"}> Salvar este endereço na minha conta</label>` : !user ? `<p class="note"><a href="#/conta/criar">Crie uma conta</a> para salvar endereços e acompanhar suas compras.</p>` : ""}
         <p class="fld__msg err" id="addrMsg" role="alert"></p>
         <button class="btn btn--ink" type="submit">Continuar para pagamento</button>
       </form>` : ck.step === 2 ? `
@@ -578,7 +592,15 @@ function checkout() {
         $("#addrMsg").textContent = bad.includes("cep") && bad.length === 1 ? "O CEP precisa ter 8 números." : "Preencha os campos destacados.";
         fa.elements[bad[0]].focus(); return;
       }
+      const salvar = !!fd.salvar; delete fd.salvar;
       ck.addr = fd; store.set("addr", fd);
+      if (salvar && user) {
+        const d0 = onlyDig(fd.cep);
+        if (!user.enderecos.some(x => x.cep === d0 && x.num === fd.num.trim())) {
+          user.enderecos.push({ id: uid(), apelido: user.enderecos.length ? "" : "Casa", nome: fd.nome.trim(), cep: d0, rua: fd.rua.trim(), num: fd.num.trim(), comp: "", bairro: "", cidade: fd.cidade.trim(), uf: fd.uf.trim().toUpperCase(), padrao: !user.enderecos.length });
+          saveAcc(); toast("Endereço salvo na sua conta");
+        }
+      }
       const d = fd.cep.replace(/\D/g, ""); if (!cep) { cep = d; store.set("cep", d); paintCep(); }
       ck.step = 2; checkout(); $("h2", main)?.focus?.();
     });
@@ -593,7 +615,7 @@ function checkout() {
     pl.disabled = true; pl.textContent = "Registrando…";
     setTimeout(() => {
       const id = "OZ" + Date.now().toString(36).toUpperCase().slice(-6);
-      orders.unshift({ id, at: Date.now(), items: cart.map(l => ({ ...l })), total: t.tot, pay: ck.pay, addr: ck.addr });
+      orders.unshift({ id, at: Date.now(), items: cart.map(l => ({ ...l })), total: t.tot, pay: ck.pay, addr: ck.addr, uid: user?.id });
       store.set("orders", orders);
       cart = []; saveCart(); ck.step = 1;
       location.hash = "#/pedido/" + id;
@@ -613,63 +635,500 @@ function orderDone(id) {
   </div>`;
 }
 
-/* conta */
-function account(sub) {
-  setTitle("Minha conta");
-  if (!user) {
-    main.innerHTML = `<div class="cart" style="grid-template-columns:minmax(0,520px)">
-      <form class="panel" id="fUser" novalidate>
-        <h1 style="font-size:26px;font-weight:900">Entre ou crie sua conta</h1>
-        <p class="muted">Nesta versão a conta é local: fica guardada só neste navegador, sem senha e sem envio de dados.</p>
-        <label class="fld__lbl" for="uNome">Seu nome</label><input class="fld" id="uNome" name="nome" autocomplete="given-name" required>
-        <label class="fld__lbl" for="uMail">E-mail</label><input class="fld" id="uMail" name="email" type="email" autocomplete="email" required>
-        <p class="fld__msg err" id="uMsg" role="alert"></p>
-        <button class="btn btn--y btn--block" type="submit">Continuar</button>
-      </form></div>`;
-    $("#fUser").addEventListener("submit", e => {
-      e.preventDefault();
-      const f = e.target, nome = f.nome.value.trim(), email = f.email.value.trim();
-      f.nome.toggleAttribute("aria-invalid", !nome); f.email.toggleAttribute("aria-invalid", !/^\S+@\S+\.\S+$/.test(email));
-      if (!nome) { $("#uMsg").textContent = "Digite seu nome."; return f.nome.focus(); }
-      if (!/^\S+@\S+\.\S+$/.test(email)) { $("#uMsg").textContent = "Confira o e-mail."; return f.email.focus(); }
-      user = { nome, email }; store.set("user", user); paintUser(); route();
-    });
+/* ——— conta do consumidor ———
+   Tudo fica no localStorage deste navegador. A senha é guardada como hash SHA-256 com sal,
+   nunca em texto. Não existe servidor: isso é dito ao usuário nas telas. */
+const RE_MAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const UFS = "AC AL AP AM BA CE DF ES GO MA MT MS MG PA PB PR PE PI RJ RN RS RO RR SC SP SE TO".split(" ");
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+const onlyDig = s => String(s || "").replace(/\D/g, "");
+const fmtCel = s => { const d = onlyDig(s).slice(0, 11); if (d.length <= 2) return d ? `(${d}` : ""; if (d.length <= 7) return `(${d.slice(0, 2)}) ${d.slice(2)}`; return `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}`; };
+const fmtCpf = s => { const d = onlyDig(s).slice(0, 11); return d.replace(/^(\d{3})(\d)/, "$1.$2").replace(/^(\d{3})\.(\d{3})(\d)/, "$1.$2.$3").replace(/\.(\d{3})(\d{1,2})$/, ".$1-$2"); };
+const fmtCep = s => { const d = onlyDig(s).slice(0, 8); return d.length > 5 ? d.slice(0, 5) + "-" + d.slice(5) : d; };
+function cpfOk(v) {
+  const d = onlyDig(v); if (d.length !== 11 || /^(\d)\1{10}$/.test(d)) return false;
+  for (const n of [9, 10]) { let s = 0; for (let i = 0; i < n; i++) s += +d[i] * (n + 1 - i); if ((s * 10 % 11) % 10 !== +d[n]) return false; }
+  return true;
+}
+function pwScore(p) {
+  if (!p) return 0;
+  let s = 0;
+  if (p.length >= 8) s++;
+  if (p.length >= 12) s++;
+  if (/[a-z]/i.test(p) && /\d/.test(p)) s++;
+  if (/[a-z]/.test(p) && /[A-Z]/.test(p) || /[^a-z0-9]/i.test(p)) s++;
+  return p.length < 8 ? Math.min(s, 1) : s;
+}
+const PW_LBL = ["", "Fraca", "Razoável", "Boa", "Forte"];
+const pwValid = p => p.length >= 8 && /[a-z]/i.test(p) && /\d/.test(p);
+async function hashPw(pw, salt) {
+  if (!crypto?.subtle) throw new Error("sem-crypto");
+  const b = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(salt + ":" + pw));
+  return [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, "0")).join("");
+}
+function newAcc({ nome, email }) {
+  return { id: uid(), nome, email: email.toLowerCase(), cel: "", nasc: "", cpf: "", avatar: "", interesses: [], notif: { ofertas: true, pedidos: true, whatsapp: false }, enderecos: [], salt: "", hash: "", criado: Date.now() };
+}
+function saveAcc() { store.set("accounts", accounts); }
+function setSess(acc) { user = acc; store.set("sess", acc ? acc.id : null); paintUser(); }
+const firstName = () => user ? user.nome.trim().split(/\s+/)[0] : "";
+const defAddr = () => user?.enderecos?.find(e => e.padrao) || user?.enderecos?.[0] || null;
+const myOrders = () => user ? orders.filter(o => !o.uid || o.uid === user.id) : [];
+function forYou(n = 12) {
+  if (!user?.interesses?.length) return [];
+  const seen = new Set(hist);
+  return ALL.filter(p => user.interesses.includes(p.d)).sort((a, b) => (seen.has(a.id) - seen.has(b.id)) || (b.s - a.s)).slice(0, n);
+}
+function avatarHtml(cls = "acc__av") {
+  return user.avatar ? `<div class="${cls}"><img src="${esc(user.avatar)}" alt=""></div>` : `<div class="${cls}" aria-hidden="true">${esc(user.nome.trim()[0]?.toUpperCase() || "?")}</div>`;
+}
+/* lê uma foto e devolve um JPEG quadrado de 160px (o original nunca é guardado) */
+function readAvatar(file) {
+  return new Promise((ok, no) => {
+    if (!file || !/^image\//.test(file.type)) return no(new Error("tipo"));
+    if (file.size > 8e6) return no(new Error("grande"));
+    const r = new FileReader();
+    r.onerror = () => no(new Error("leitura"));
+    r.onload = () => {
+      const im = new Image();
+      im.onerror = () => no(new Error("leitura"));
+      im.onload = () => {
+        const c = document.createElement("canvas"); c.width = c.height = 160;
+        const s = Math.min(im.width, im.height);
+        c.getContext("2d").drawImage(im, (im.width - s) / 2, (im.height - s) / 2, s, s, 0, 0, 160, 160);
+        ok(c.toDataURL("image/jpeg", .85));
+      };
+      im.src = r.result;
+    };
+    r.readAsDataURL(file);
+  });
+}
+const AV_ERR = { tipo: "Escolha um arquivo de imagem (JPG, PNG ou WebP).", grande: "A imagem passa de 8 MB. Escolha uma menor.", leitura: "Não foi possível ler essa imagem." };
+function bindMask(input, fmt) { if (input) input.addEventListener("input", () => { input.value = fmt(input.value); }); }
+function bindStrength(input, meter) {
+  const paint = () => { const s = pwScore(input.value); meter.dataset.s = s; $(".pw__lbl", meter).textContent = input.value ? PW_LBL[s] || "Fraca" : "Mínimo de 8 caracteres, com letra e número"; };
+  input.addEventListener("input", paint); paint();
+}
+function bindReveal(root) {
+  $$("[data-reveal]", root).forEach(b => b.onclick = () => {
+    const i = $("#" + b.dataset.reveal); const show = i.type === "password";
+    i.type = show ? "text" : "password"; b.setAttribute("aria-pressed", show); b.textContent = show ? "Ocultar" : "Mostrar";
+  });
+}
+function setErr(form, msgEl, bad, text) {
+  $$(".fld", form).forEach(i => i.removeAttribute("aria-invalid"));
+  bad.forEach(n => form.elements[n]?.setAttribute("aria-invalid", "true"));
+  msgEl.className = "fld__msg err"; msgEl.textContent = text;
+  if (bad[0]) form.elements[bad[0]]?.focus();
+}
+const pwField = (id, name, label, ac, meter) => `
+  <label class="fld__lbl" for="${id}">${label}</label>
+  <div class="pw"><input class="fld" id="${id}" name="${name}" type="password" autocomplete="${ac}" required><button class="pw__eye" type="button" data-reveal="${id}" aria-pressed="false" aria-label="Mostrar ${label.toLowerCase()}">Mostrar</button></div>
+  ${meter ? `<div class="pw__meter" id="${id}M" data-s="0"><i></i><i></i><i></i><i></i><span class="pw__lbl"></span></div>` : ""}`;
+const interestChips = sel => `<div class="pick" role="group" aria-label="Departamentos de interesse">${DEPS.map(d => `<button type="button" class="chip" data-dep="${d.id}" aria-pressed="${sel.includes(d.id)}"><span class="ic">${icon(d.ic)}</span>${esc(d.label)}</button>`).join("")}</div>`;
+const notifSwitches = n => `<div class="sw-list">
+  <label class="sw"><input type="checkbox" name="ofertas" ${n.ofertas ? "checked" : ""}><span class="sw__ui" aria-hidden="true"></span><span><b>Ofertas e baixas de preço</b><small>Dos departamentos que você escolheu.</small></span></label>
+  <label class="sw"><input type="checkbox" name="pedidos" ${n.pedidos ? "checked" : ""}><span class="sw__ui" aria-hidden="true"></span><span><b>Andamento dos pedidos</b><small>Confirmação, envio e entrega.</small></span></label>
+  <label class="sw"><input type="checkbox" name="whatsapp" ${n.whatsapp ? "checked" : ""}><span class="sw__ui" aria-hidden="true"></span><span><b>Receber também pelo WhatsApp</b><small>Usa o celular cadastrado.</small></span></label>
+</div>`;
+const bindPick = root => $$(".pick .chip", root).forEach(c => c.onclick = () => c.setAttribute("aria-pressed", c.getAttribute("aria-pressed") !== "true"));
+const readPick = root => $$(".pick .chip[aria-pressed='true']", root).map(c => c.dataset.dep);
+const LOCAL_NOTE = `<p class="note note--local"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg><span>Esta é uma versão de demonstração: sua conta fica salva só neste navegador. Nada é enviado a um servidor, e a senha é guardada criptografada (hash).</span></p>`;
+
+/* entrar / criar conta */
+let signup = { step: 1 };
+function authShell(tab, inner) {
+  return `<div class="auth">
+    <div class="auth__side" aria-hidden="true">
+      <span class="kick">Conta Orbizzy</span>
+      <p class="auth__big">Suas compras, favoritos e endereços no mesmo lugar.</p>
+      <ul><li>Acompanhe cada pedido</li><li>Salve endereços para comprar em menos passos</li><li>Receba sugestões dos departamentos que você curte</li></ul>
+    </div>
+    <div class="auth__main">
+      ${tab ? `<div class="auth__tabs" role="tablist"><a role="tab" href="#/conta/entrar" aria-selected="${tab === "entrar"}">Entrar</a><a role="tab" href="#/conta/criar" aria-selected="${tab === "criar"}">Criar conta</a></div>` : ""}
+      ${inner}
+    </div>
+  </div>`;
+}
+function loginPage() {
+  setTitle("Entrar");
+  main.innerHTML = authShell("entrar", `
+    <form class="panel" id="fLogin" novalidate>
+      <h1 class="auth__h">Que bom te ver de novo</h1>
+      <label class="fld__lbl" for="lMail">E-mail</label><input class="fld" id="lMail" name="email" type="email" autocomplete="email" required>
+      ${pwField("lPw", "senha", "Senha", "current-password")}
+      <p class="fld__msg" id="lMsg" role="alert"></p>
+      <button class="btn btn--y btn--block" type="submit">Entrar</button>
+      <details class="forgot"><summary>Esqueci minha senha</summary><p>Como esta versão não tem servidor, não conseguimos enviar um e-mail de recuperação. Se não lembrar a senha, crie uma nova conta com outro e-mail ou limpe os dados do site no navegador.</p></details>
+      <p class="auth__alt">Ainda não tem conta? <a href="#/conta/criar">Criar conta</a></p>
+    </form>${LOCAL_NOTE}`);
+  const f = $("#fLogin"), msg = $("#lMsg");
+  bindReveal(f);
+  f.addEventListener("submit", async e => {
+    e.preventDefault();
+    const email = f.email.value.trim().toLowerCase(), pw = f.senha.value;
+    if (!RE_MAIL.test(email)) return setErr(f, msg, ["email"], "Digite um e-mail válido.");
+    const acc = accounts.find(a => a.email === email);
+    if (!acc) return setErr(f, msg, ["email"], "Não encontramos uma conta com esse e-mail neste navegador.");
+    if (acc.hash) {
+      if (!pw) return setErr(f, msg, ["senha"], "Digite sua senha.");
+      let h; try { h = await hashPw(pw, acc.salt); } catch { return setErr(f, msg, [], "Seu navegador não permite verificar a senha aqui."); }
+      if (h !== acc.hash) return setErr(f, msg, ["senha"], "Senha incorreta. Confira e tente de novo.");
+    }
+    setSess(acc);
+    toast(acc.hash ? `Olá, ${esc(firstName())}` : "Entrou. Crie uma senha em Segurança.");
+    location.hash = acc.hash ? "#/conta" : "#/conta/seguranca";
+  });
+}
+function signupPage() {
+  setTitle("Criar conta");
+  if (signup.step > 1 && !user) signup = { step: 1 };
+  const steps = ["Acesso", "Perfil", "Interesses"];
+  const stepper = `<ol class="steps">${steps.map((s, i) => `<li ${i + 1 === signup.step ? 'aria-current="step"' : ""} class="${i + 1 < signup.step ? "done" : ""}">${s}</li>`).join("")}</ol>`;
+  let inner = "";
+  if (signup.step === 1) inner = `
+    <form class="panel" id="fSign" novalidate>
+      ${stepper}
+      <h1 class="auth__h">Crie sua conta</h1>
+      <p class="muted">Leva menos de um minuto. Os próximos passos são opcionais.</p>
+      <label class="fld__lbl" for="sNome">Nome completo</label><input class="fld" id="sNome" name="nome" autocomplete="name" required>
+      <label class="fld__lbl" for="sMail">E-mail</label><input class="fld" id="sMail" name="email" type="email" autocomplete="email" required>
+      ${pwField("sPw", "senha", "Senha", "new-password", true)}
+      ${pwField("sPw2", "senha2", "Confirmar senha", "new-password")}
+      <p class="fld__msg" id="sMsg" role="alert"></p>
+      <button class="btn btn--y btn--block" type="submit">Criar conta e continuar</button>
+      <p class="auth__alt">Já tem conta? <a href="#/conta/entrar">Entrar</a></p>
+    </form>${LOCAL_NOTE}`;
+  else if (signup.step === 2) inner = `
+    <form class="panel" id="fSign2" novalidate>
+      ${stepper}
+      <h1 class="auth__h">Conte um pouco sobre você</h1>
+      <p class="muted">Ajuda na entrega e no contato sobre pedidos. Pode pular e completar depois.</p>
+      <div class="avup">${avatarHtml("avup__img")}<div><label class="btn btn--ghost btn--sm avup__btn">Escolher foto<input type="file" accept="image/*" id="s2Av" class="sr"></label><p class="fld__msg" id="avMsg"></p></div></div>
+      <div class="row2">
+        <div><label class="fld__lbl" for="s2Cel">Celular</label><input class="fld" id="s2Cel" name="cel" inputmode="tel" autocomplete="tel-national" placeholder="(62) 99999-9999" value="${esc(user.cel)}"></div>
+        <div><label class="fld__lbl" for="s2Nasc">Data de nascimento</label><input class="fld" id="s2Nasc" name="nasc" type="date" autocomplete="bday" value="${esc(user.nasc)}"></div>
+      </div>
+      <label class="fld__lbl" for="s2Cpf">CPF <span class="opt">opcional</span></label><input class="fld" id="s2Cpf" name="cpf" inputmode="numeric" placeholder="000.000.000-00" value="${esc(fmtCpf(user.cpf))}">
+      <p class="fld__msg" id="s2Msg" role="alert"></p>
+      <div class="auth__acts"><button class="btn btn--ghost" type="button" id="skip2">Pular por agora</button><button class="btn btn--ink" type="submit">Continuar</button></div>
+    </form>`;
+  else if (signup.step === 3) inner = `
+    <form class="panel" id="fSign3" novalidate>
+      ${stepper}
+      <h1 class="auth__h">Do que você gosta?</h1>
+      <p class="muted">Escolha departamentos para montar a vitrine “Para você” na página inicial.</p>
+      ${interestChips(user.interesses)}
+      <h2 class="auth__sub">Avisos</h2>
+      ${notifSwitches(user.notif)}
+      <div class="auth__acts"><button class="btn btn--ghost" type="button" id="skip3">Pular</button><button class="btn btn--ink" type="submit">Concluir cadastro</button></div>
+    </form>`;
+  else {
+    const fy = forYou(8);
+    main.innerHTML = `<div class="panel done welcome">
+      ${avatarHtml("welcome__av")}
+      <h1>Conta criada, ${esc(firstName())}!</h1>
+      <p class="muted">Agora seus pedidos, favoritos e endereços ficam reunidos em <b>Minha conta</b>.</p>
+      <p class="welcome__acts"><a class="btn btn--y" href="#/">Começar a comprar</a><a class="btn btn--ghost" href="#/conta/enderecos">Cadastrar endereço</a><a class="btn btn--ghost" href="#/conta">Ver meu perfil</a></p>
+    </div>
+    ${fy.length ? `<section class="sec"><div class="sec__hd"><div><h2>Para você</h2><p>Com base nos departamentos que você escolheu.</p></div></div><div class="shelf">${fy.map(card).join("")}</div></section>` : ""}`;
+    signup = { step: 1 };
     return;
   }
-  const sec = sub || "resumo";
+  main.innerHTML = authShell(signup.step === 1 ? "criar" : "", inner);
+
+  const f1 = $("#fSign");
+  if (f1) {
+    const msg = $("#sMsg");
+    bindReveal(f1); bindStrength(f1.senha, $("#sPwM"));
+    f1.addEventListener("submit", async e => {
+      e.preventDefault();
+      const nome = f1.nome.value.trim().replace(/\s+/g, " "), email = f1.email.value.trim().toLowerCase(), pw = f1.senha.value, pw2 = f1.senha2.value;
+      if (nome.length < 2) return setErr(f1, msg, ["nome"], "Digite seu nome.");
+      if (!RE_MAIL.test(email)) return setErr(f1, msg, ["email"], "Digite um e-mail válido, como nome@exemplo.com.");
+      if (accounts.some(a => a.email === email)) return setErr(f1, msg, ["email"], "Já existe uma conta com esse e-mail neste navegador. Use Entrar.");
+      if (!pwValid(pw)) return setErr(f1, msg, ["senha"], "A senha precisa de pelo menos 8 caracteres, com letras e números.");
+      if (pw !== pw2) return setErr(f1, msg, ["senha2"], "As senhas não são iguais.");
+      const btn = $("button[type=submit]", f1); btn.disabled = true; btn.textContent = "Criando…";
+      const acc = newAcc({ nome, email });
+      acc.salt = uid() + uid();
+      try { acc.hash = await hashPw(pw, acc.salt); } catch { btn.disabled = false; btn.textContent = "Criar conta e continuar"; return setErr(f1, msg, [], "Seu navegador não permite criar a senha aqui. Atualize-o e tente de novo."); }
+      accounts.push(acc); saveAcc(); setSess(acc);
+      signup = { step: 2 }; signupPage(); $(".auth__h")?.focus?.();
+    });
+  }
+  const f2 = $("#fSign2");
+  if (f2) {
+    bindMask(f2.cel, fmtCel); bindMask(f2.cpf, fmtCpf);
+    let av = null;
+    $("#s2Av").onchange = async e => {
+      const m = $("#avMsg");
+      try { av = await readAvatar(e.target.files[0]); $(".avup__img").outerHTML = `<div class="avup__img"><img src="${av}" alt="Prévia da foto"></div>`; m.className = "fld__msg ok"; m.textContent = "Foto pronta."; }
+      catch (err) { m.className = "fld__msg err"; m.textContent = AV_ERR[err.message] || AV_ERR.leitura; }
+    };
+    $("#skip2").onclick = () => { signup.step = 3; signupPage(); };
+    f2.addEventListener("submit", e => {
+      e.preventDefault();
+      const r = profileCheck(f2); if (r.bad.length) return setErr(f2, $("#s2Msg"), r.bad, r.text);
+      Object.assign(user, r.vals); if (av) user.avatar = av; saveAcc(); paintUser();
+      signup.step = 3; signupPage();
+    });
+  }
+  const f3 = $("#fSign3");
+  if (f3) {
+    bindPick(f3);
+    $("#skip3").onclick = () => { signup.step = 4; signupPage(); };
+    f3.addEventListener("submit", e => {
+      e.preventDefault();
+      user.interesses = readPick(f3);
+      user.notif = { ofertas: f3.ofertas.checked, pedidos: f3.pedidos.checked, whatsapp: f3.whatsapp.checked };
+      saveAcc(); signup.step = 4; signupPage();
+    });
+  }
+}
+/* valida celular, nascimento e CPF (usado no cadastro e em Meus dados) */
+function profileCheck(f) {
+  const cel = onlyDig(f.cel.value), nasc = f.nasc.value, cpf = onlyDig(f.cpf.value), bad = []; let text = "";
+  if (cel && !/^\d{2}9?\d{8}$/.test(cel)) { bad.push("cel"); text = "Confira o celular: DDD e número, como (62) 99999-9999."; }
+  if (nasc) {
+    const d = new Date(nasc + "T12:00"), age = (Date.now() - d) / 31557600000;
+    if (isNaN(d) || age < 0) { bad.push("nasc"); text ||= "A data de nascimento não pode estar no futuro."; }
+    else if (age > 120) { bad.push("nasc"); text ||= "Confira o ano de nascimento."; }
+  }
+  if (cpf && !cpfOk(cpf)) { bad.push("cpf"); text ||= "Esse CPF não é válido. Confira os números ou deixe em branco."; }
+  return { bad, text, vals: { cel, nasc, cpf } };
+}
+
+/* área logada */
+let addrEdit = null;
+function account(sub) {
+  if (!user) {
+    if (sub === "criar") return signupPage();
+    return loginPage();
+  }
+  if (sub === "criar" && signup.step > 1) return signupPage();
+  if (sub === "entrar" || sub === "criar") { location.replace("#/conta"); return; }
+  setTitle("Minha conta");
+  const sec = ["pedidos", "favoritos", "historico", "dados", "enderecos", "preferencias", "seguranca"].includes(sub) ? sub : "resumo";
+  if (sec !== "enderecos") addrEdit = null;
   const favList = [...favs].map(id => BY_ID.get(id)).filter(Boolean);
   const histList = hist.map(id => BY_ID.get(id)).filter(Boolean);
-  const nav = [["resumo", "Resumo", ""], ["pedidos", "Compras", orders.length], ["favoritos", "Favoritos", favList.length], ["historico", "Histórico", histList.length], ["dados", "Meus dados", ""]];
+  const mine = myOrders();
+  const nav = [["resumo", "Resumo", ""], ["pedidos", "Compras", mine.length], ["favoritos", "Favoritos", favList.length], ["historico", "Histórico", histList.length], ["dados", "Meus dados", ""], ["enderecos", "Endereços", user.enderecos.length], ["preferencias", "Preferências", ""], ["seguranca", "Segurança", ""]];
   const orderList = list => list.length ? list.map(o => `<div class="order"><div><h3>Pedido ${esc(o.id)}</h3><p>${new Date(o.at).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })} · ${money(o.total)}</p></div><span class="badge">Simulado</span><div class="thumbs">${o.items.map(l => { const p = BY_ID.get(l.id); return p ? `<a href="#/p/${encodeURIComponent(p.id)}" aria-label="${esc(p.n)}"><img src="${esc(p.i)}" alt=""></a>` : ""; }).join("")}</div></div>`).join("") : `<p class="muted">Você ainda não fez nenhuma compra. <a href="#/">Explorar produtos</a></p>`;
+
+  const checks = [
+    ["Nome e e-mail", true, "dados"],
+    ["Senha de acesso", !!user.hash, "seguranca"],
+    ["Celular", !!user.cel, "dados"],
+    ["Data de nascimento", !!user.nasc, "dados"],
+    ["Foto de perfil", !!user.avatar, "dados"],
+    ["Endereço de entrega", user.enderecos.length > 0, "enderecos"],
+    ["Departamentos de interesse", user.interesses.length > 0, "preferencias"]
+  ];
+  const pctDone = Math.round(checks.filter(c => c[1]).length / checks.length * 100);
   let body = "";
-  if (sec === "resumo") body = `
-    <div class="stats"><a class="stat" href="#/conta/pedidos"><b>${orders.length}</b><span>compras</span></a><a class="stat" href="#/conta/favoritos"><b>${favList.length}</b><span>favoritos</span></a><a class="stat" href="#/carrinho"><b>${cart.reduce((a, l) => a + l.qty, 0)}</b><span>no carrinho</span></a></div>
-    <section class="panel"><h2>Últimas compras</h2>${orderList(orders.slice(0, 3))}</section>
+  if (sec === "resumo") {
+    const fy = forYou(10);
+    body = `
+    ${pctDone < 100 ? `<section class="panel prog">
+      <div class="prog__hd"><h2>Seu perfil está ${pctDone}% completo</h2><span class="prog__n">${pctDone}%</span></div>
+      <div class="prog__bar" role="progressbar" aria-valuenow="${pctDone}" aria-valuemin="0" aria-valuemax="100" aria-label="Perfil completo"><i style="width:${pctDone}%"></i></div>
+      <ul class="prog__list">${checks.map(([l, ok, k]) => `<li class="${ok ? "ok" : ""}">${ok ? `<span>${l}</span>` : `<a href="#/conta/${k}">${l}</a>`}</li>`).join("")}</ul>
+    </section>` : ""}
+    <div class="stats"><a class="stat" href="#/conta/pedidos"><b>${mine.length}</b><span>compras</span></a><a class="stat" href="#/conta/favoritos"><b>${favList.length}</b><span>favoritos</span></a><a class="stat" href="#/carrinho"><b>${cart.reduce((a, l) => a + l.qty, 0)}</b><span>no carrinho</span></a></div>
+    <section class="panel"><h2>Últimas compras</h2>${orderList(mine.slice(0, 3))}</section>
+    ${fy.length ? `<section class="sec"><div class="sec__hd"><div><h2>Para você</h2><p>Dos departamentos que você escolheu.</p></div><a class="more" href="#/conta/preferencias">Ajustar</a></div><div class="shelf">${fy.map(card).join("")}</div></section>` : ""}
     ${histList.length ? `<section class="sec"><div class="sec__hd"><h2>Vistos recentemente</h2><a class="more" href="#/conta/historico">Ver tudo</a></div><div class="shelf">${histList.slice(0, 8).map(card).join("")}</div></section>` : ""}`;
-  else if (sec === "pedidos") body = `<section class="panel"><h2>Compras</h2>${orderList(orders)}</section>`;
+  }
+  else if (sec === "pedidos") body = `<section class="panel"><h2>Compras</h2>${orderList(mine)}</section>`;
   else if (sec === "favoritos") body = favList.length ? `<h2 style="margin-bottom:12px">Favoritos</h2><div class="grid">${favList.map(card).join("")}</div>` : `<div class="empty"><h2>Nenhum favorito ainda</h2><p>Toque no coração de um produto para guardá-lo aqui.</p><a class="btn btn--ink" href="#/">Explorar produtos</a></div>`;
   else if (sec === "historico") body = histList.length ? `<div class="sec__hd"><h2>Histórico</h2><button class="linkbtn" id="clrHist">Limpar histórico</button></div><div class="grid">${histList.map(card).join("")}</div>` : `<div class="empty"><h2>Histórico vazio</h2><p>Os produtos que você abrir aparecem aqui.</p></div>`;
-  else body = `<form class="panel" id="fDados" novalidate><h2>Meus dados</h2>
-      <label class="fld__lbl" for="dNome">Nome</label><input class="fld" id="dNome" name="nome" value="${esc(user.nome)}" required>
-      <label class="fld__lbl" for="dMail">E-mail</label><input class="fld" id="dMail" name="email" type="email" value="${esc(user.email)}" required>
+  else if (sec === "dados") body = `<form class="panel" id="fDados" novalidate><h2>Meus dados</h2>
+      <div class="avup">${avatarHtml("avup__img")}<div><label class="btn btn--ghost btn--sm avup__btn">Trocar foto<input type="file" accept="image/*" id="dAv" class="sr"></label>${user.avatar ? `<button class="linkbtn" type="button" id="dAvRm">Remover foto</button>` : ""}<p class="fld__msg" id="avMsg"></p></div></div>
+      <div class="row2">
+        <div><label class="fld__lbl" for="dNome">Nome completo</label><input class="fld" id="dNome" name="nome" autocomplete="name" value="${esc(user.nome)}" required></div>
+        <div><label class="fld__lbl" for="dMail">E-mail</label><input class="fld" id="dMail" name="email" type="email" autocomplete="email" value="${esc(user.email)}" required></div>
+      </div>
+      <div class="row2">
+        <div><label class="fld__lbl" for="dCel">Celular</label><input class="fld" id="dCel" name="cel" inputmode="tel" autocomplete="tel-national" placeholder="(62) 99999-9999" value="${esc(fmtCel(user.cel))}"></div>
+        <div><label class="fld__lbl" for="dNasc">Data de nascimento</label><input class="fld" id="dNasc" name="nasc" type="date" autocomplete="bday" value="${esc(user.nasc)}"></div>
+      </div>
+      <label class="fld__lbl" for="dCpf">CPF <span class="opt">opcional</span></label><input class="fld" id="dCpf" name="cpf" inputmode="numeric" placeholder="000.000.000-00" value="${esc(fmtCpf(user.cpf))}">
       <p class="fld__msg" id="dMsg" role="status"></p>
-      <div style="display:flex;gap:10px;flex-wrap:wrap"><button class="btn btn--ink" type="submit">Salvar</button><button class="btn btn--ghost" type="button" id="logout">Sair desta conta</button></div></form>`;
+      <button class="btn btn--ink" type="submit">Salvar alterações</button>
+      <p class="muted small">Conta criada em ${new Date(user.criado).toLocaleDateString("pt-BR", { day: "2-digit", month: "long", year: "numeric" })}.</p></form>`;
+  else if (sec === "enderecos") {
+    const ed = addrEdit === "new" ? {} : user.enderecos.find(x => x.id === addrEdit);
+    body = `<div class="sec__hd"><h2>Endereços</h2>${!ed ? `<button class="btn btn--ink btn--sm" id="addAddr">Adicionar endereço</button>` : ""}</div>
+    ${ed ? `<form class="panel" id="fEnd" novalidate>
+      <h3>${addrEdit === "new" ? "Novo endereço" : "Editar endereço"}</h3>
+      <div class="row2">
+        <div><label class="fld__lbl" for="eCep">CEP</label><input class="fld" id="eCep" name="cep" inputmode="numeric" maxlength="9" autocomplete="postal-code" value="${esc(fmtCep(ed.cep))}" required><p class="fld__msg" id="cepMsg" role="status"></p></div>
+        <div><label class="fld__lbl" for="eApe">Apelido <span class="opt">ex.: Casa, Trabalho</span></label><input class="fld" id="eApe" name="apelido" value="${esc(ed.apelido || "")}"></div>
+      </div>
+      <label class="fld__lbl" for="eNome">Nome de quem recebe</label><input class="fld" id="eNome" name="nome" autocomplete="name" value="${esc(ed.nome || user.nome)}" required>
+      <div class="row3">
+        <div><label class="fld__lbl" for="eRua">Rua</label><input class="fld" id="eRua" name="rua" autocomplete="address-line1" value="${esc(ed.rua || "")}" required></div>
+        <div><label class="fld__lbl" for="eNum">Número</label><input class="fld" id="eNum" name="num" value="${esc(ed.num || "")}" required></div>
+      </div>
+      <div class="row2">
+        <div><label class="fld__lbl" for="eComp">Complemento <span class="opt">opcional</span></label><input class="fld" id="eComp" name="comp" autocomplete="address-line2" value="${esc(ed.comp || "")}"></div>
+        <div><label class="fld__lbl" for="eBai">Bairro</label><input class="fld" id="eBai" name="bairro" value="${esc(ed.bairro || "")}" required></div>
+      </div>
+      <div class="row2">
+        <div><label class="fld__lbl" for="eCid">Cidade</label><input class="fld" id="eCid" name="cidade" autocomplete="address-level2" value="${esc(ed.cidade || "")}" required></div>
+        <div><label class="fld__lbl" for="eUf">Estado (UF)</label><select class="fld" id="eUf" name="uf" required><option value="">Selecione</option>${UFS.map(u => `<option ${String(ed.uf || "").toUpperCase() === u ? "selected" : ""}>${u}</option>`).join("")}</select></div>
+      </div>
+      <label class="check"><input type="checkbox" name="padrao" ${ed.padrao || !user.enderecos.length ? "checked" : ""}> Usar como endereço padrão</label>
+      <p class="fld__msg err" id="eMsg" role="alert"></p>
+      <div class="auth__acts"><button class="btn btn--ghost" type="button" id="cancelAddr">Cancelar</button><button class="btn btn--ink" type="submit">Salvar endereço</button></div>
+    </form>` : ""}
+    ${user.enderecos.length ? `<div class="addrs">${user.enderecos.map(x => `<article class="addr${x.padrao ? " addr--def" : ""}">
+      <header><h3>${esc(x.apelido || "Endereço")}</h3>${x.padrao ? `<span class="badge badge--y">Padrão</span>` : ""}</header>
+      <p>${esc(x.nome)}<br>${esc(x.rua)}, ${esc(x.num)}${x.comp ? " – " + esc(x.comp) : ""}<br>${esc(x.bairro)} · ${esc(x.cidade)}/${esc(x.uf)}<br>CEP ${esc(fmtCep(x.cep))}</p>
+      <footer><button class="linkbtn" data-ed="${x.id}">Editar</button>${!x.padrao ? `<button class="linkbtn" data-def="${x.id}">Tornar padrão</button>` : ""}<button class="linkbtn linkbtn--err" data-rm="${x.id}">Remover</button></footer>
+    </article>`).join("")}</div>` : !ed ? `<div class="empty"><h2>Nenhum endereço salvo</h2><p>Salve um endereço para preencher a entrega automaticamente no checkout.</p></div>` : ""}`;
+  }
+  else if (sec === "preferencias") body = `<form class="panel" id="fPref"><h2>Preferências</h2>
+      <h3 class="auth__sub">Departamentos de interesse</h3><p class="muted small">Usados na vitrine “Para você”.</p>
+      ${interestChips(user.interesses)}
+      <h3 class="auth__sub">Avisos</h3><p class="muted small">Nesta versão nenhuma mensagem é enviada; a escolha fica guardada para quando os avisos existirem.</p>
+      ${notifSwitches(user.notif)}
+      <p class="fld__msg" id="pMsg" role="status"></p>
+      <button class="btn btn--ink" type="submit">Salvar preferências</button></form>`;
+  else body = `<form class="panel" id="fSenha" novalidate><h2>${user.hash ? "Alterar senha" : "Criar senha"}</h2>
+      ${user.hash ? "" : `<p class="muted small">Sua conta foi criada antes do cadastro com senha. Defina uma para proteger o acesso.</p>`}
+      ${user.hash ? pwField("gAtual", "atual", "Senha atual", "current-password") : ""}
+      ${pwField("gNova", "nova", "Nova senha", "new-password", true)}
+      ${pwField("gNova2", "nova2", "Confirmar nova senha", "new-password")}
+      <p class="fld__msg" id="gMsg" role="alert"></p>
+      <button class="btn btn--ink" type="submit">Salvar senha</button></form>
+    <section class="panel"><h2>Sessão</h2><p class="muted small">Sair não apaga sua conta: você pode entrar de novo com e-mail e senha.</p><button class="btn btn--ghost" id="logout">Sair desta conta</button></section>
+    <section class="panel panel--danger"><h2>Excluir conta</h2><p class="muted small">Remove seu perfil, endereços e compras desta conta deste navegador. Não dá para desfazer.</p><button class="btn btn--danger" id="delAcc">Excluir minha conta</button></section>
+    <dialog class="dlg" id="delDlg" aria-labelledby="delT"><form method="dialog" class="dlg__box"><h2 id="delT">Excluir a conta de ${esc(firstName())}?</h2><p class="muted">Perfil, ${user.enderecos.length} ${user.enderecos.length === 1 ? "endereço" : "endereços"} e ${mine.length} ${mine.length === 1 ? "compra" : "compras"} serão apagados deste navegador. Essa ação não pode ser desfeita.</p><div class="dlg__acts"><button class="btn btn--ghost" value="no">Cancelar</button><button class="btn btn--danger" value="yes">Excluir conta</button></div></form></dialog>`;
 
   main.innerHTML = `<div class="acc">
     <aside>
-      <div class="acc__me"><div class="acc__av" aria-hidden="true">${esc(user.nome[0].toUpperCase())}</div><h2>Olá, ${esc(user.nome.split(" ")[0])}</h2><p>${esc(user.email)}</p></div>
+      <div class="acc__me">${avatarHtml()}<h2>Olá, ${esc(firstName())}</h2><p>${esc(user.email)}</p>${pctDone < 100 ? `<a class="acc__pct" href="#/conta">Perfil ${pctDone}% completo</a>` : ""}</div>
       <ul class="acc__nav">${nav.map(([k, l, n]) => `<li><a href="#/conta${k === "resumo" ? "" : "/" + k}" ${k === sec ? 'aria-current="page"' : ""}>${l}<span class="n">${n}</span></a></li>`).join("")}</ul>
     </aside>
-    <div style="min-width:0"><h1 class="sr">Minha conta — ${nav.find(x => x[0] === sec)?.[1] || ""}</h1>${body}</div>
+    <div class="acc__body"><h1 class="sr">Minha conta — ${nav.find(x => x[0] === sec)?.[1] || ""}</h1>${body}</div>
   </div>`;
+  $(".acc__nav [aria-current]")?.scrollIntoView?.({ block: "nearest", inline: "center" });
+
   $("#clrHist") && ($("#clrHist").onclick = () => { hist = []; store.set("hist", hist); account("historico"); });
+
   const fd = $("#fDados");
   if (fd) {
-    fd.addEventListener("submit", e => { e.preventDefault(); const nome = fd.nome.value.trim(), email = fd.email.value.trim(); if (!nome || !/^\S+@\S+\.\S+$/.test(email)) { $("#dMsg").className = "fld__msg err"; $("#dMsg").textContent = "Confira nome e e-mail."; return; } user = { nome, email }; store.set("user", user); paintUser(); $("#dMsg").className = "fld__msg ok"; $("#dMsg").textContent = "Dados salvos."; });
-    $("#logout").onclick = () => { user = null; store.set("user", null); paintUser(); location.hash = "#/"; toast("Você saiu da conta"); };
+    bindMask(fd.cel, fmtCel); bindMask(fd.cpf, fmtCpf);
+    const m = $("#avMsg");
+    $("#dAv").onchange = async e => {
+      try { user.avatar = await readAvatar(e.target.files[0]); saveAcc(); account("dados"); toast("Foto atualizada"); }
+      catch (err) { m.className = "fld__msg err"; m.textContent = AV_ERR[err.message] || AV_ERR.leitura; }
+    };
+    $("#dAvRm") && ($("#dAvRm").onclick = () => { user.avatar = ""; saveAcc(); account("dados"); });
+    fd.addEventListener("submit", e => {
+      e.preventDefault();
+      const msg = $("#dMsg"), nome = fd.nome.value.trim().replace(/\s+/g, " "), email = fd.email.value.trim().toLowerCase();
+      if (nome.length < 2) return setErr(fd, msg, ["nome"], "Digite seu nome.");
+      if (!RE_MAIL.test(email)) return setErr(fd, msg, ["email"], "Digite um e-mail válido.");
+      if (accounts.some(a => a.email === email && a.id !== user.id)) return setErr(fd, msg, ["email"], "Esse e-mail já está em outra conta deste navegador.");
+      const r = profileCheck(fd); if (r.bad.length) return setErr(fd, msg, r.bad, r.text);
+      Object.assign(user, { nome, email }, r.vals); saveAcc(); paintUser();
+      $$(".fld", fd).forEach(i => i.removeAttribute("aria-invalid"));
+      msg.className = "fld__msg ok"; msg.textContent = "Dados salvos.";
+      $(".acc__me h2").textContent = "Olá, " + firstName(); $(".acc__me p").textContent = user.email;
+    });
+  }
+
+  if (sec === "enderecos") {
+    $("#addAddr") && ($("#addAddr").onclick = () => { addrEdit = "new"; account("enderecos"); $("#eCep")?.focus(); });
+    $$("[data-ed]").forEach(b => b.onclick = () => { addrEdit = b.dataset.ed; account("enderecos"); $("#eCep")?.focus(); });
+    $$("[data-def]").forEach(b => b.onclick = () => { user.enderecos.forEach(x => x.padrao = x.id === b.dataset.def); saveAcc(); account("enderecos"); toast("Endereço padrão atualizado"); });
+    $$("[data-rm]").forEach(b => b.onclick = () => {
+      const i = user.enderecos.findIndex(x => x.id === b.dataset.rm); if (i < 0) return;
+      const [gone] = user.enderecos.splice(i, 1);
+      if (gone.padrao && user.enderecos[0]) user.enderecos[0].padrao = true;
+      saveAcc(); account("enderecos"); toast("Endereço removido");
+    });
+    const fe = $("#fEnd");
+    if (fe) {
+      $("#cancelAddr").onclick = () => { addrEdit = null; account("enderecos"); };
+      const cm = $("#cepMsg"); let lastCep = "";
+      fe.cep.addEventListener("input", async () => {
+        fe.cep.value = fmtCep(fe.cep.value);
+        const d = onlyDig(fe.cep.value);
+        if (d.length !== 8 || d === lastCep) return;
+        lastCep = d; cm.className = "fld__msg"; cm.textContent = "Buscando endereço…";
+        try {
+          const r = await fetch(`https://viacep.com.br/ws/${d}/json/`); const j = await r.json();
+          if (onlyDig(fe.cep.value) !== d) return;
+          if (j.erro) { cm.className = "fld__msg err"; cm.textContent = "CEP não encontrado. Preencha o endereço manualmente."; return; }
+          if (j.logradouro) fe.rua.value = j.logradouro;
+          if (j.bairro) fe.bairro.value = j.bairro;
+          if (j.localidade) fe.cidade.value = j.localidade;
+          if (j.uf) fe.uf.value = j.uf;
+          cm.className = "fld__msg ok"; cm.textContent = "Endereço encontrado. Confira e informe o número.";
+          (j.logradouro ? fe.num : fe.rua).focus();
+        } catch { cm.className = "fld__msg"; cm.textContent = "Não foi possível consultar o CEP agora. Preencha manualmente."; }
+      });
+      fe.addEventListener("submit", e => {
+        e.preventDefault();
+        const v = { cep: onlyDig(fe.cep.value), apelido: fe.apelido.value.trim(), nome: fe.nome.value.trim(), rua: fe.rua.value.trim(), num: fe.num.value.trim(), comp: fe.comp.value.trim(), bairro: fe.bairro.value.trim(), cidade: fe.cidade.value.trim(), uf: fe.uf.value, padrao: fe.padrao.checked };
+        const bad = ["nome", "rua", "num", "bairro", "cidade", "uf"].filter(k => !v[k]);
+        if (v.cep.length !== 8) bad.unshift("cep");
+        if (bad.length) return setErr(fe, $("#eMsg"), bad, bad[0] === "cep" ? "O CEP precisa ter 8 números." : "Preencha os campos destacados.");
+        if (!user.enderecos.length) v.padrao = true;
+        if (v.padrao) user.enderecos.forEach(x => x.padrao = false);
+        if (addrEdit === "new") user.enderecos.push({ id: uid(), ...v });
+        else { const x = user.enderecos.find(x => x.id === addrEdit); Object.assign(x, v); if (!user.enderecos.some(y => y.padrao)) x.padrao = true; }
+        saveAcc(); addrEdit = null; account("enderecos"); toast("Endereço salvo");
+      });
+    }
+  }
+
+  const fp = $("#fPref");
+  if (fp) {
+    bindPick(fp);
+    fp.addEventListener("submit", e => {
+      e.preventDefault();
+      user.interesses = readPick(fp);
+      user.notif = { ofertas: fp.ofertas.checked, pedidos: fp.pedidos.checked, whatsapp: fp.whatsapp.checked };
+      saveAcc(); const m = $("#pMsg"); m.className = "fld__msg ok"; m.textContent = "Preferências salvas.";
+    });
+  }
+
+  const fs = $("#fSenha");
+  if (fs) {
+    bindReveal(fs); bindStrength(fs.nova, $("#gNovaM"));
+    fs.addEventListener("submit", async e => {
+      e.preventDefault();
+      const msg = $("#gMsg"), nova = fs.nova.value;
+      try {
+        if (user.hash && await hashPw(fs.atual.value, user.salt) !== user.hash) return setErr(fs, msg, ["atual"], "A senha atual está incorreta.");
+        if (!pwValid(nova)) return setErr(fs, msg, ["nova"], "A nova senha precisa de pelo menos 8 caracteres, com letras e números.");
+        if (nova !== fs.nova2.value) return setErr(fs, msg, ["nova2"], "As senhas não são iguais.");
+        user.salt = uid() + uid(); user.hash = await hashPw(nova, user.salt);
+      } catch { return setErr(fs, msg, [], "Seu navegador não permite salvar a senha aqui."); }
+      saveAcc(); fs.reset(); $$(".fld", fs).forEach(i => i.removeAttribute("aria-invalid"));
+      toast("Senha salva"); account("seguranca");
+    });
+    $("#logout").onclick = () => { setSess(null); location.hash = "#/"; toast("Você saiu da conta"); };
+    const dlg = $("#delDlg");
+    $("#delAcc").onclick = () => { dlg.returnValue = ""; dlg.showModal(); };
+    dlg.addEventListener("close", () => {
+      if (dlg.returnValue !== "yes") return;
+      const id = user.id;
+      accounts = accounts.filter(a => a.id !== id); saveAcc();
+      orders = orders.filter(o => o.uid !== id); store.set("orders", orders);
+      setSess(null); location.hash = "#/"; toast("Conta excluída deste navegador");
+    });
   }
 }
-function paintUser() { $("#accLabel").textContent = user ? user.nome.split(" ")[0] : "Entrar"; }
+function paintUser() {
+  const l = $("#accLabel"); l.textContent = user ? firstName() : "Entrar";
+}
 
 /* páginas institucionais curtas — texto factual, sem promessas inventadas */
 const PAGES = {
