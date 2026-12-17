@@ -96,8 +96,8 @@ cart = cart.filter(l => BY_ID.has(l.id));
 function saveCart() { store.set("cart", cart); paintCount(); }
 function paintCount() {
   const n = cart.reduce((a, l) => a + l.qty, 0);
-  for (const el of [$("#cartCount"), $("#cartCount2")]) { el.textContent = n > 99 ? "99+" : n; el.dataset.n = n; }
-  $(".hd__cart").setAttribute("aria-label", `Carrinho, ${n} ${n === 1 ? "item" : "itens"}`);
+  for (const el of [$("#cartCount"), $("#cartCount2"), $("#cartCount3")]) { el.textContent = n > 99 ? "99+" : n; el.dataset.n = n; }
+  $$(".hd__cart, .hd__cartm").forEach(c => c.setAttribute("aria-label", `Carrinho, ${n} ${n === 1 ? "item" : "itens"}`));
 }
 function addToCart(id, qty = 1, color = "") {
   const p = BY_ID.get(id); if (!p) return;
@@ -280,7 +280,15 @@ function paintRail(active) {
     `<li><a href="#/c/${d.id}" ${d.id === active ? 'aria-current="page"' : ""}><span class="ic">${icon(d.ic)}</span>${esc(d.label)}<span class="n">${d.n}</span></a></li>`
   ).join("");
   $("#qScope").innerHTML = `<option value="">Tudo</option>` + DEPS.map(d => `<option value="${d.id}">${esc(d.label)}</option>`).join("");
+  $("#catList").innerHTML = DEPS.map(d => `<li><a href="#/c/${d.id}" ${d.id === active ? 'aria-current="page"' : ""}>${esc(d.label)}</a></li>`).join("");
 }
+/* menu "Categorias" do cabeçalho: abre no clique, fecha com Esc, clique fora ou ao escolher */
+const catBtn = $("#catBtn"), catMenu = $("#catMenu");
+function openCats(on) { catMenu.hidden = !on; catBtn.setAttribute("aria-expanded", on); if (on) $("a", catMenu)?.focus({ preventScroll: true }); }
+catBtn.onclick = () => openCats(catMenu.hidden);
+catMenu.addEventListener("click", e => { if (e.target.closest("a")) openCats(false); });
+catMenu.addEventListener("keydown", e => { if (e.key === "Escape") { openCats(false); catBtn.focus(); } });
+document.addEventListener("click", e => { if (!catMenu.hidden && !e.target.closest(".cats")) openCats(false); });
 const rail = $("#rail"), scrim = $("#scrim");
 function openRail(on) {
   rail.classList.toggle("open", on); scrim.hidden = !on;
@@ -351,9 +359,10 @@ $("#tabSearch").onclick = () => { window.scrollTo({ top: 0 }); qIn.focus(); };
 
 /* ——— CEP ——— */
 const cepDlg = $("#cepDlg"), cepIn = $("#cepInput"), cepMsg = $("#cepMsg");
-function paintCep() { $("#cepLabel").textContent = cep ? `CEP ${cep.slice(0, 5)}-${cep.slice(5)}` : "Informe seu CEP"; }
+function paintCep() { const f = cep ? `${cep.slice(0, 5)}-${cep.slice(5)}` : ""; $("#cepLabel").textContent = cep ? `CEP ${f}` : "Informe seu CEP"; $("#cepLabel2").textContent = f || "00000-000"; $("#cepLabel2").classList.toggle("is-set", !!cep); }
 function openCep() { cepIn.value = cep ? `${cep.slice(0, 5)}-${cep.slice(5)}` : ""; cepMsg.textContent = ""; cepMsg.className = "fld__msg"; cepIn.removeAttribute("aria-invalid"); cepDlg.showModal(); cepIn.focus(); }
 $("#cepBtn").onclick = openCep;
+$("#cepBtn2").onclick = openCep;
 $("#cepCancel").onclick = () => cepDlg.close();
 cepIn.addEventListener("input", () => { let d = cepIn.value.replace(/\D/g, "").slice(0, 8); cepIn.value = d.length > 5 ? d.slice(0, 5) + "-" + d.slice(5) : d; });
 $("#cepForm").addEventListener("submit", e => {
@@ -367,6 +376,15 @@ $("#cepForm").addEventListener("submit", e => {
 if (!store.get("cookie", null)) $("#cookie").hidden = false;
 $("#ckYes").onclick = () => { store.set("cookie", "all"); $("#cookie").hidden = true; };
 $("#ckNo").onclick = () => { store.set("cookie", "essential"); $("#cookie").hidden = true; };
+$("#ckPrefs").onclick = () => { $("#cookie").hidden = false; $("#ckNo").focus(); };
+
+/* ——— rodapé: "Mais informações" ——— */
+$("#ftMore").onclick = () => {
+  const on = $("#ftMega").hidden; $("#ftMega").hidden = !on;
+  $("#ftMore").setAttribute("aria-expanded", on);
+};
+/* busca por imagem ainda não existe: avisa em vez de fingir */
+$("#camBtn").onclick = () => toast("Busca por imagem chega em breve. Por enquanto, digite o que procura.");
 
 /* ——— cliques delegados ——— */
 document.addEventListener("click", e => {
@@ -1341,7 +1359,8 @@ function account(sub, sub2) {
   }
 }
 function paintUser() {
-  const l = $("#accLabel"); l.textContent = user ? firstName() : "Entrar";
+  $("#accLabel").textContent = user ? `Olá, ${firstName()}` : "Entre";
+  $("#accNew").hidden = !!user;
 }
 
 /* páginas institucionais curtas — texto factual, sem promessas inventadas */
@@ -1482,6 +1501,11 @@ function route() {
     const term = q.get("q") || ""; qIn.value = term;
     setTitle(`Busca: ${term}`);
     listing({ title: term ? `Resultados para “${esc(term)}”` : "Todos os produtos", crumbs: ["<span>Busca</span>"], base: search(term), q: term, scopeDep: true });
+  }
+  else if (a === "cupons") { setTitle("Cupons"); listing({ title: "Cupons e ofertas", crumbs: ["<span>Cupons</span>"], base: ALL.filter(p => pct(p) >= 5), scopeDep: true }); }
+  else if (a === "letra" && /^[a-z]$/i.test(b || "")) {
+    const L = b.toLowerCase(); setTitle(`Produtos com ${L.toUpperCase()}`);
+    listing({ title: `Produtos que começam com “${L.toUpperCase()}”`, crumbs: ["<span>Letra inicial</span>"], base: ALL.filter(p => norm(p.n).startsWith(L)), scopeDep: true });
   }
   else if (a === "ofertas") { setTitle("Ofertas"); listing({ title: "Ofertas", crumbs: ["<span>Ofertas</span>"], base: ALL.filter(p => pct(p) >= 5), scopeDep: true }); }
   else if (a === "loja" && (b === "nix-gold" || b === "orbizzy")) {
