@@ -342,10 +342,10 @@ h1,h2,h3{line-height:1.15;letter-spacing:-.02em;margin:0}
 
 /* conta */
 .acc{display:grid;grid-template-columns:240px minmax(0,1fr);gap:20px;align-items:start}
-.acc__me{background:var(--ink);color:var(--w);border-radius:var(--r);padding:20px}
+.acc__me{background:var(--ink);color:var(--w);border-radius:var(--r);padding:20px;min-width:0}
 .acc__av{width:56px;height:56px;border-radius:50%;background:var(--y);color:var(--ink);display:grid;place-items:center;font-weight:900;font-size:22px;margin-bottom:12px}
-.acc__me h2{font-size:18px}
-.acc__me p{margin:2px 0 0;color:#c4c7c5;font-size:13px}
+.acc__me h2{font-size:18px;line-height:1.25;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.acc__me p{margin:2px 0 0;color:#c4c7c5;font-size:13px;line-height:1.35;overflow-wrap:anywhere}
 .acc__nav{list-style:none;margin:12px 0 0;padding:0;background:var(--w);border-radius:var(--r);padding:6px}
 .acc__nav a{display:flex;justify-content:space-between;padding:10px 12px;border-radius:10px;text-decoration:none;font-weight:600;font-size:14px}
 .acc__nav a:hover{background:var(--bg)}
@@ -614,7 +614,7 @@ h1,h2,h3{line-height:1.15;letter-spacing:-.02em;margin:0}
   .acc__nav::-webkit-scrollbar{display:none}
   .acc__nav li{flex:none}
   .acc__nav a{gap:8px;white-space:nowrap}
-  .acc__me{display:grid;grid-template-columns:auto 1fr;column-gap:12px;align-items:center}
+  .acc__me{display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:12px;align-items:center}
   .acc__me .acc__av{grid-row:span 3;margin:0}
   .acc__me h2,.acc__me p{margin:0}
   .acc__me .acc__pct{justify-self:start;margin-top:4px}

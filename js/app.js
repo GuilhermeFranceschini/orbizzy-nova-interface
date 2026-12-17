@@ -831,7 +831,9 @@ function newAcc({ nome, email }) {
 }
 function saveAcc() { store.set("accounts", accounts); }
 function setSess(acc) { user = acc; store.set("sess", acc ? acc.id : null); paintUser(); }
-const firstName = (n = user?.nome) => n ? n.trim().split(/\s+/)[0] : "";
+const firstName = (n = user?.nome) => { const w = n ? n.trim().split(/\s+/)[0] : ""; return w ? w[0].toLocaleUpperCase("pt-BR") + w.slice(1) : ""; };
+/* e-mail com pontos de quebra antes do @ e dos pontos, para caber em colunas estreitas */
+const mailHtml = e => esc(e).replace(/([@.])/g, "<wbr>$1");
 const defAddr = () => user?.enderecos?.find(e => e.padrao) || user?.enderecos?.[0] || null;
 const myOrders = () => user ? orders.filter(o => !o.uid || o.uid === user.id) : [];
 function forYou(n = 12) {
@@ -1209,7 +1211,7 @@ function account(sub, sub2) {
 
   main.innerHTML = `<div class="acc">
     <aside>
-      <div class="acc__me">${avatarHtml()}<h2>Olá, ${esc(firstName())}</h2><p>${esc(user.email)}</p>${pctDone < 100 ? `<a class="acc__pct" href="#/conta">Perfil ${pctDone}% completo</a>` : ""}</div>
+      <div class="acc__me">${avatarHtml()}<h2 title="${esc(user.nome)}">Olá, ${esc(firstName())}</h2><p title="${esc(user.email)}">${mailHtml(user.email)}</p>${pctDone < 100 ? `<a class="acc__pct" href="#/conta">Perfil ${pctDone}% completo</a>` : ""}</div>
       <ul class="acc__nav">${nav.map(([k, l, n]) => `<li><a href="#/conta${k === "resumo" ? "" : "/" + k}" ${k === sec ? 'aria-current="page"' : ""}>${l}<span class="n">${n}</span></a></li>`).join("")}</ul>
     </aside>
     <div class="acc__body"><h1 class="sr">Minha conta — ${nav.find(x => x[0] === sec)?.[1] || ""}</h1>${body}</div>
@@ -1235,7 +1237,7 @@ function account(sub, sub2) {
       Object.assign(user, { nome }, r.vals); saveAcc(); paintUser();
       $$(".fld", fd).forEach(i => i.removeAttribute("aria-invalid"));
       msg.className = "fld__msg ok"; msg.textContent = "Dados salvos.";
-      $(".acc__me h2").textContent = "Olá, " + firstName(); $(".acc__me p").textContent = user.email;
+      $(".acc__me h2").textContent = "Olá, " + firstName(); $(".acc__me p").innerHTML = mailHtml(user.email); $(".acc__me p").title = user.email; $(".acc__me h2").title = user.nome;
     });
   }
 
